@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Bot, FileCode2, FilePlus2, GitCommitHorizontal, Globe, OctagonAlert, Search, SquareTerminal, Square } from 'lucide-react'
 import type { ModelInfo, NodeTask, PipelineRunState } from '@shared/types'
 import { Marquee } from './Marquee'
 import { cn } from '@/lib/utils'
 import { Button } from '../affect/button'
+import { Accordion } from '../affect/smart-recommendation'
 import { AgentLoop, type LoopArtifact, type LoopBack, type LoopStep } from '../affect/agent-loop'
 import { ROLE_COLOR } from './pages/RoleGlyph'
 import { modelLabel as labelOf, providerOf } from './ModelSelect'
@@ -38,13 +39,21 @@ const TOOL_OF: Record<NodeTask['kind'], { name: string; Icon: typeof Bot }> = {
  * underneath, the browser checks as artifacts, the open issues and Stop under them.
  */
 export function PipelineHandoff({ run }: { run: PipelineRunState }) {
+  // Open while it runs; folds itself away when the run ends (reopen any time).
+  const [folded, setFolded] = useState(!(run.status === 'running' || run.status === 'waiting'))
+  const prevStatus = useRef(run.status)
+  useEffect(() => {
+    if (prevStatus.current === 'running' && run.status !== 'running' && run.status !== 'waiting') setFolded(true)
+    if (prevStatus.current !== 'running' && run.status === 'running') setFolded(false)
+    prevStatus.current = run.status
+  }, [run.status])
   // Running timers tick.
   const [, tick] = useState(0)
   useEffect(() => {
-    if (run.status !== 'running') return
+    if (run.status !== 'running' || folded) return
     const timer = setInterval(() => tick((x) => x + 1), 1000)
     return () => clearInterval(timer)
-  }, [run.status])
+  }, [run.status, folded])
 
   const models = useStore((s) => s.models)
   // The chat it runs in: Stop ends its agent, so the run stops where it is
@@ -64,8 +73,32 @@ export function PipelineHandoff({ run }: { run: PipelineRunState }) {
   const open = run.issues.filter((i) => !i.resolved && !i.minor).length
 
   return (
+    // The same folding card as before (affectUI Smart Recommendation's accordion): the loop inside, its own title hidden
+    <Accordion
+      className="cm-in"
+      open={!folded}
+      onOpenChange={(o) => setFolded(!o)}
+      title={<Marquee className="min-w-0" delay={300}>{`Pipeline · ${run.name}`}</Marquee>}
+      meta={
+        folded ? (
+          <span className="flex items-center gap-1" aria-hidden="true">
+            {run.nodes.map((nd) => (
+              <span
+                key={nd.id}
+                title={`${nd.label}: ${t(nd.status)}`}
+                className={cn(
+                  'h-1.5 w-4 rounded-full',
+                  nd.status === 'passed' ? 'bg-ok/70' : nd.status === 'failed' ? 'bg-bad/70' : nd.status === 'running' ? 'bg-[#8ab4ff]' : nd.status === 'waiting' ? 'bg-warn/80' : 'bg-white/15'
+                )}
+              />
+            ))}
+            <span className="ml-1.5 text-[11.5px] text-mute">{fmtMs(run.nodes.reduce((a, nd) => a + msOf(nd), 0))}</span>
+          </span>
+        ) : undefined
+      }
+    >
     <AgentLoop
-      className="cm-in cm-loop"
+      className="cm-loop"
       title={`Pipeline · ${run.name}`}
       subtitle={run.model ? tiny(labelOf(run.model, models)) : undefined}
       logo={run.model ? <ProviderLogo provider={providerOf(run.model)} size={12} /> : undefined}
@@ -112,6 +145,7 @@ export function PipelineHandoff({ run }: { run: PipelineRunState }) {
         </div>
       )}
     </AgentLoop>
+    </Accordion>
   )
 }
 

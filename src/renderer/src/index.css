@@ -234,6 +234,9 @@ body {
 /* Pipeline in chat (affectUI Agent Loop): its own dark palette, like the component's demo – the app's global
    --aui-* tokens set the same grey for text and muted text, which flattens the cards */
 .ui-alp.cm-loop, .ui-alp__card { --aui-ink: initial; --aui-muted: initial; --aui-surface: initial; --aui-border: initial; }
+/* In the folding card the pipeline's name is the card's title: not repeated in the loop's header */
+.ui-alp.cm-loop .ui-alp__title { display: none; }
+.ui-alp.cm-loop .ui-alp__head { justify-content: flex-end; }
 
 /* Chat plan: full width of the message column */
 .ui-pl.cm-plan-full { max-width: none; }
