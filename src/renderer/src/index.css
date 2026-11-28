@@ -237,6 +237,12 @@ body {
 /* In the folding card the pipeline's name is the card's title: not repeated in the loop's header */
 .ui-alp.cm-loop .ui-alp__title { display: none; }
 .ui-alp.cm-loop .ui-alp__head { justify-content: flex-end; }
+/* The folding card (affectUI Smart Recommendation) resets every button inside it (.ui-sr button: margin 0,
+   font and color inherit), which beats the loop's own button styles: give them back */
+.ui-sr .ui-alp__card-close { margin: -2px -4px -2px auto; color: var(--ui-alp-muted); }
+.ui-sr .ui-alp__card-close:hover { color: var(--ui-alp-ink); }
+.ui-sr .ui-alp__step { color: var(--ui-alp-ink); }
+.ui-sr .ui-alp__count { font-size: 11px; line-height: 16px; color: var(--ui-alp-text); }
 /* Room between the card's header (and its hover) and the loop under it */
 .ui-alp.cm-loop { margin-top: 8px; }
 
