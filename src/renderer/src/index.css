@@ -237,6 +237,8 @@ body {
 /* In the folding card the pipeline's name is the card's title: not repeated in the loop's header */
 .ui-alp.cm-loop .ui-alp__title { display: none; }
 .ui-alp.cm-loop .ui-alp__head { justify-content: flex-end; }
+/* Room between the card's header (and its hover) and the loop under it */
+.ui-alp.cm-loop { margin-top: 8px; }
 
 /* Chat plan: full width of the message column */
 .ui-pl.cm-plan-full { max-width: none; }
