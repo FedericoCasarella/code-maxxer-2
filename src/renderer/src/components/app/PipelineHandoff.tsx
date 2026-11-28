@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { Bot, FileCode2, FilePlus2, GitCommitHorizontal, Globe, OctagonAlert, Search, SquareTerminal, Square } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Bot, ChevronDown, FileCode2, FilePlus2, GitCommitHorizontal, Globe, OctagonAlert, Search, SquareTerminal, Square } from 'lucide-react'
 import type { ModelInfo, NodeTask, PipelineRunState } from '@shared/types'
 import { Marquee } from './Marquee'
 import { cn } from '@/lib/utils'
@@ -70,6 +70,21 @@ export function PipelineHandoff({ run }: { run: PipelineRunState }) {
   const steps = stepsOf(run, models, nodeModel, msOf)
   const loops = loopsOf(run)
   const artifacts = useArtifacts(run)
+  // Artifacts: the first row only, the rest behind "Show more"
+  const [allArts, setAllArts] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  const [perRow, setPerRow] = useState(0)
+  useLayoutEffect(() => {
+    const grid = box.current?.querySelector<HTMLElement>('.ui-alp__arts-grid')
+    if (!grid) return
+    // The loop's own grid: auto-fit columns of at least 118px with 10px gaps
+    const count = () => setPerRow(Math.max(1, Math.floor((grid.clientWidth + 10) / 128)))
+    count()
+    const ro = new ResizeObserver(count)
+    ro.observe(grid)
+    return () => ro.disconnect()
+  }, [folded, artifacts.length > 0])
+  const extra = perRow ? artifacts.length - perRow : 0
   const open = run.issues.filter((i) => !i.resolved && !i.minor).length
 
   return (
@@ -97,6 +112,7 @@ export function PipelineHandoff({ run }: { run: PipelineRunState }) {
         ) : undefined
       }
     >
+    <div ref={box}>
     <AgentLoop
       className="cm-loop"
       title={`Pipeline · ${run.name}`}
@@ -104,10 +120,17 @@ export function PipelineHandoff({ run }: { run: PipelineRunState }) {
       logo={run.model ? <ProviderLogo provider={providerOf(run.model)} size={12} /> : undefined}
       steps={steps}
       loops={loops}
-      artifacts={artifacts}
+      artifacts={allArts || extra <= 0 ? artifacts : artifacts.slice(0, perRow)}
       iteration={run.loops + 1}
       formatTime={fmtMs}
     >
+      {extra > 0 && (
+        <div className="-mt-3 flex justify-center">
+          <Button size="sm" variant="ghost" iconRight={<ChevronDown size={13} className={cn('transition-transform', allArts && 'rotate-180')} />} onClick={() => setAllArts(!allArts)}>
+            {allArts ? t('Show less') : t('Show more')}
+          </Button>
+        </div>
+      )}
       {(run.issues.length > 0 || (live && wsId)) && (
         <div className="flex flex-col gap-2.5">
           {run.issues.length > 0 && (
@@ -145,6 +168,7 @@ export function PipelineHandoff({ run }: { run: PipelineRunState }) {
         </div>
       )}
     </AgentLoop>
+    </div>
     </Accordion>
   )
 }
