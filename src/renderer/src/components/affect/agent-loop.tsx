@@ -421,7 +421,8 @@ export function AgentLoop({ steps, loops = [], artifacts = [], title = tr("Agent
     const n = list.length;
     const L = shown.length;
     const room = w || 900;
-    const stacked = room < STACK;
+    // code-maxxer: a row that would only fit scaled down (tiny type) stacks instead
+    const stacked = room < STACK || (n > 1 && room < n * MIN_W + (n - 1) * 14);
     const r = 5;
     let boxes: Box[];
     let width: number;

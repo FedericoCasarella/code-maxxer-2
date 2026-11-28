@@ -134,8 +134,9 @@ function stepsOf(run: PipelineRunState, models: ModelInfo[], nodeModel: (id: str
         label: n.label,
         status: STATUS_OF[n.status],
         agent: { id: `${run.pipelineId}:${n.id}`, name: n.label, color: ROLE_COLOR[n.role] },
-        model: n.role === 'script' ? t('No AI') : n.role === 'gate' ? t('You approve') : m ? tiny(labelOf(m, models)) : undefined,
-        logo: m ? <ProviderLogo provider={providerOf(m)} size={12} /> : undefined,
+        // The run's model is in the header: a step shows its own only when it differs
+        model: n.role === 'script' ? t('No AI') : n.role === 'gate' ? t('You approve') : m && m !== run.model ? tiny(labelOf(m, models)) : undefined,
+        logo: m && m !== run.model ? <ProviderLogo provider={providerOf(m)} size={12} /> : undefined,
         summary: n.status === 'waiting' ? t('Waiting for you') : nowTask?.title ?? (n.note || (n.role === 'script' ? n.command : n.instructions) || undefined),
         time: msOf(n) || undefined,
         tokens: n.tokens || undefined,
