@@ -126,7 +126,7 @@ export function PipelineHandoff({ run }: { run: PipelineRunState }) {
     >
       {extra > 0 && (
         <div className="-mt-3 flex justify-center">
-          <Button size="sm" variant="ghost" iconRight={<ChevronDown size={13} className={cn('transition-transform', allArts && 'rotate-180')} />} onClick={() => setAllArts(!allArts)}>
+          <Button size="sm" variant="secondary" iconRight={<ChevronDown size={13} className={cn('transition-transform', allArts && 'rotate-180')} />} onClick={() => setAllArts(!allArts)}>
             {allArts ? t('Show less') : t('Show more')}
           </Button>
         </div>
