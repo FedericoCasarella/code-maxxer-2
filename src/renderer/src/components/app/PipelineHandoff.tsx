@@ -145,7 +145,7 @@ function stepsOf(run: PipelineRunState, models: ModelInfo[], nodeModel: (id: str
     })
 }
 
-/** The fail paths the run took: from a node back to its onFail target, with the times and why. */
+/** The fail paths of the run, taken or not (0×), like the component's demo: from a node back to its onFail target, with the times and why. */
 function loopsOf(run: PipelineRunState): LoopBack[] {
   const ids = new Set(run.nodes.filter((n) => n.status !== 'skipped').map((n) => n.id))
   const handoffs = run.handoffs ?? []
@@ -155,8 +155,6 @@ function loopsOf(run: PipelineRunState): LoopBack[] {
       const hs = handoffs.filter((h) => h.from === n.id && h.to === n.onFail && h.back)
       return { from: n.id, to: n.onFail!, count: hs.length, label: t('Sent back'), reasons: hs.map((h) => h.title).filter(Boolean) as string[] }
     })
-    // Only the times the run really went back
-    .filter((l) => l.count > 0)
 }
 
 /** The browser checks the run made (QA takes at least one), per node, kept after the run: the loop's artifacts. */

@@ -231,6 +231,10 @@ body {
 .cm-pr .ui-ap__btn--secondary:hover { background: var(--ui-ap-secondary-hover, #2a2a2d); }
 .cm-pr .ui-ap__busy-note { display: flex; align-items: center; gap: 8px; height: 34px; margin-left: auto; padding: 0 4px; font-size: 13px; font-weight: 500; color: var(--ui-ap-muted, currentColor); }
 
+/* Pipeline in chat (affectUI Agent Loop): its own dark palette, like the component's demo – the app's global
+   --aui-* tokens set the same grey for text and muted text, which flattens the cards */
+.ui-alp.cm-loop, .ui-alp__card { --aui-ink: initial; --aui-muted: initial; --aui-surface: initial; --aui-border: initial; }
+
 /* Chat plan: full width of the message column */
 .ui-pl.cm-plan-full { max-width: none; }
 
