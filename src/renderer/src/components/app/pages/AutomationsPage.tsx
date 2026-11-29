@@ -443,10 +443,9 @@ function Detail({ a, project, runs, onOpenRun, daily }: { a: Automation; project
         <Tile label={t('Est. spend')} value={a.spend > 0 ? usd(a.spend) : t('No runs')} sub={t('Model cost of all its runs')} />
       </div>
 
-      <div className="mt-5">{daily}</div>
-
       <div className="mt-5 grid grid-cols-[minmax(0,1fr)_300px] items-start gap-4">
         <div className="flex min-w-0 flex-col gap-4">
+          {daily}
           <Panel title={lead ? t('Prompt') : t('Steps')} action={lead && <CopyButton text={lead.text} />}>
             {lead && <p className="selectable whitespace-pre-wrap font-mono text-[12.5px] leading-5 text-ink/90">{lead.text}</p>}
             {others.length > 0 && (
