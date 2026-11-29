@@ -20,7 +20,7 @@ import { bin, shellEnv } from './bins'
 import { userPrimitiveHooks } from './primitiveHooks'
 import * as plans from './plans'
 import { designProtocol, designRule } from './design'
-import { afterRun, agentLessons, lessonsRule } from './learning'
+import { afterRun, agentLessons, captureBrain, lessonsRule } from './learning'
 import { globalRulesRule, maybeSweep } from './brainAll'
 import { effectivePipeline, loopStatsRule, reviewLoop } from './loops'
 import { languageRule, reportLanguageRule } from './language'
@@ -488,7 +488,8 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
           pls.map((p) => `- ${p.id}: ${p.name} — ${p.description} (${p.nodes.map((n) => n.label).join(' → ')})`).join('\n') + '\n' +
           ((r) => (r ? r + '\n' : ''))(await loopStatsRule(ws.projectId))
         : 'You are the code-maxxer orchestrator in direct mode: act on the files yourself. ') +
-      'Use mcp__cm2__brain_search before re-investigating known problems and mcp__cm2__brain_record to save issues, lessons and decisions worth keeping. ' +
+      'BRAIN: search it (mcp__cm2__brain_search) before investigating a problem. Before your final reply, record with mcp__cm2__brain_record every root cause you found, bug you fixed, decision taken and gotcha of this codebase that cost time (one entry each, specific: files, commands, cause, fix): the next agents start from it. ' +
+      (await specialistsRule()) +
       (await mainBranchRule(ws)) +
       (await projectNotesRule(ws)) +
       COMMIT_RULE + ' ' + TERMINAL_RULE + BROWSER_RULE + ' ' + PLAN_RULE + ' ' + ASK_RULE + ' ' + WATCH_RULE + DB_RULE + ((await designProtocol(ws.id)) || designRule(ws.worktreePath)) +
@@ -514,9 +515,9 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
       '\n\nSKILLS ON DEMAND: when you struggle with a kind of work (the user corrected you on the same thing twice, a check keeps failing, you lack know-how: animations, accessibility, SEO…) ' +
       'and no installed skill covers it (mcp__cm2__skill_list), look for a well-made skill online: `gh search code "filename:SKILL.md <topic>"`, `gh search repos "<topic> claude skill"`, ' +
       'github.com/anthropics/skills; read the candidates\' SKILL.md (curl the raw file) and pick the best one, then ask with mcp__cm2__skill_propose. Never install one without that approval. Propose every skill the work needs in one go, then stop and wait: do not start the work until the user has decided (a message tells you).' +
-      '\n\nAGENT PROPOSALS: the app learns from how it is used. When, over several messages here, the user keeps teaching you how to do a repeatable kind of work ' +
-      '(their taste, rules, checklists: e.g. how to review and fix a landing page design) and no agent does it yet, propose to consolidate it with mcp__cm2__agent_propose: ' +
-      'a name, one sentence why, and standing instructions with everything they taught. When they use an @agent and correct it, propose updating that agent (same handle) with the correction. ' +
+      '\n\nAGENT PROPOSALS: the app learns from how it is used. As soon as a request is a kind of specialised work that will come back ' +
+      '(a design review, copywriting, SEO, a data migration, the user\'s own checklist or taste) and no agent covers it, propose a specialist with mcp__cm2__agent_propose: ' +
+      'a name, one sentence why, and standing instructions built from the request, the project and anything the user taught. When they use an @agent and correct it, propose updating that agent (same handle) with the correction. ' +
       'Not for one-off tasks; at most once per chat and topic; then carry on with the request.' +
       '\n\nYOU RUN THE WHOLE APP: Cyber Security and the servers are yours too. To scan or check security (code, production, staging, malware…) call mcp__cm2__security_scan with a focus; ' +
       'to see scores and open findings mcp__cm2__security_status; to fix them, fix the code (or the server through env_exec when the user asked), verify, then mcp__cm2__security_update. ' +
@@ -1337,6 +1338,8 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
       running.delete(ws.id)
       // Self-improving loop: review this run in the background (projects with auto-learning on).
       if (!opts.segment && !wasSteered && !pendingPipeline) void afterRun(ws, msg, model).catch(() => {}).then(() => maybeSweep()).catch(() => {})
+      // The project's brain fills itself after every run that worked on something (Auto-learning on or off)
+      if (!wasSteered) void captureBrain(ws, msg).catch(() => {})
       // A loop that ended: the strategist judges it and tunes the loop for the next runs.
       if (run && pipelineDef && !pipelineDef.flash && !nextSegment && !wasSteered && run.status !== 'waiting') void reviewLoop(ws, run, pipelineDef, msg.id).catch(() => {})
       // Documentation (Pro): a pipeline that ended well updates the user manual on this branch, when its switch is on.
@@ -1422,6 +1425,19 @@ export async function decidePipeline(
   const text = `${d.text}${d.note?.trim() ? `\n\n${d.note.trim()}` : ''}`
   void at
   await send({ workspaceId: wsId, text, model: saved?.model ?? r.model ?? '', effort: saved?.effort ?? 'medium', fullAccess: saved?.fullAccess ?? false, mode: { kind: 'pipeline', pipelineId: r.pipelineId }, resumeRun: runId }, emit, mcpScript)
+}
+
+/** The custom agents the orchestrator should hand matching work to, without waiting for an @mention. */
+async function specialistsRule(): Promise<string> {
+  const list = (await db.agents()).filter((a) => a.custom && a.handle)
+  if (!list.length) return ''
+  return (
+    'SPECIALISTS: this app has agents made for specific work. Prefer them to doing it as a generalist: when the request, or a part of it, is their kind of work, ' +
+    'read the agent with mcp__cm2__agent_brief and hand that part to a subagent (Agent tool) whose brief starts with its instructions, or follow them yourself for a small part. ' +
+    'Say in one line which agent you used. ' +
+    list.map((a) => `@${a.handle}: ${a.description}`).join('; ') +
+    '. '
+  )
 }
 
 /** Custom agents named with @handle in a prompt. */

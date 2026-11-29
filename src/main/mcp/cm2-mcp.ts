@@ -521,8 +521,8 @@ const TOOLS = [
     name: 'agent_propose',
     description:
       'Propose to the user, as a card in the chat, to consolidate what they are teaching you here into a reusable agent (or, with the handle of an existing agent, ' +
-      'to update it with what they corrected). Nothing is saved until they accept the card. Use it when the user keeps teaching a repeatable kind of work ' +
-      '(taste, rules, checklists: e.g. reviewing a landing page design) over several messages, not for one-off tasks; once per chat and topic.',
+      'to update it with what they corrected). Nothing is saved until they accept the card. Use it as soon as a request is a kind of specialised work that will come back ' +
+      '(a design review, copywriting, SEO, a migration, the user\'s own checklist…) and no agent covers it, or when the user corrects an @agent; not for one-off tasks; once per chat and topic.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -535,6 +535,11 @@ const TOOLS = [
       },
       required: ['name', 'description', 'why', 'instructions']
     }
+  },
+  {
+    name: 'agent_brief',
+    description: "A custom agent's standing instructions and skills, by handle: read them before handing it a part of the work (a subagent whose brief starts with them) or doing that part as it would.",
+    inputSchema: { type: 'object', properties: { handle: { type: 'string' } }, required: ['handle'] }
   },
   {
     name: 'security_status',
@@ -1014,6 +1019,13 @@ async function call(name: string, a: any): Promise<string> {
       return `Asked the user to approve "${a.name}". Don't install it yourself. If you need other skills for this work, propose them now too; ` +
         "then STOP: end your turn with one short line saying you are waiting for their choice on the cards, and do not start the work. " +
         'When they decide, a message tells you which ones were installed and you carry on from there.'
+    case 'agent_brief': {
+      const h = String(a.handle ?? '').replace(/^@/, '').toLowerCase()
+      const r = (await pool.query('select name, description, instructions, skills from agents where custom and lower(handle)=$1', [h])).rows[0]
+      if (!r) return `No agent @${h}. The ones there are listed in your instructions.`
+      const skills = r.skills?.length ? (await pool.query('select slug from skills where id = any($1)', [r.skills])).rows.map((x) => x.slug) : []
+      return `@${h} — ${r.name}: ${r.description}\n\nINSTRUCTIONS:\n${r.instructions}${skills.length ? `\n\nSKILLS: ${skills.join(', ')}` : ''}`
+    }
     case 'agent_propose': {
       const handle = slugify(String(a.handle || a.name))
       const prev = (await pool.query('select name from agents where handle=$1', [handle])).rows[0]
