@@ -9,6 +9,7 @@ import { actions, useStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { DropdownMenu, type DropdownMenuItem } from '../affect/dropdown-menu'
 import { SegmentedControl } from '../affect/segmented-control'
+import { Tooltip } from '../affect/tooltip'
 import { IconButton } from '../affect/icon-button'
 import { BranchPicker } from './BranchPicker'
 import { ChatModelPicker, ModelSelect, providerOf } from './ModelSelect'
@@ -192,7 +193,8 @@ export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | 
       (text.trim() || (picks.length && !att.attachments.length ? 'Look at these elements.' : att.attachments.length === 1 ? 'See the attached file.' : 'See the attached files.')) + picksText(picks)
     // While the agent works this lands in the queue (shown above the prompt).
     // The designer agent always acts directly, never plans first
-    const how = designer ? { ...prefs, mode: { kind: 'direct' as const }, planFirst: false } : prefs
+    // Plan isn't available yet: never plan first
+    const how = designer ? { ...prefs, mode: { kind: 'direct' as const }, planFirst: false } : { ...prefs, planFirst: false }
     void window.cm.send({ workspaceId: ws.id, text: toMarkdown(body), ...how, ...(att.attachments.length ? { attachments: att.attachments } : {}) })
     window.dispatchEvent(new CustomEvent('cm-sent', { detail: ws.id }))
     setText('')
@@ -480,19 +482,8 @@ export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | 
             </span>
           ))}
           <div className="flex-1" />
-          {/* Plan (the agent proposes a plan first), Design (Design mode), Work (acts right away) */}
-          <SegmentedControl
-            size="sm"
-            value={prefs.planFirst ? 'plan' : 'work'}
-            onChange={(v) => (v === 'design' ? actions.openDesigner(null) : setPrefs({ planFirst: v === 'plan' }))}
-            aria-label={t('Mode')}
-            options={[
-              // Mode names, the same in every language
-              { value: 'plan', label: 'Plan', icon: <ListChecks size={13} /> },
-              { value: 'design', label: 'Design', icon: <Palette size={13} /> },
-              { value: 'work', label: 'Work', icon: <Code size={13} /> }
-            ]}
-          />
+          {/* Plan (soon), Design (Design mode), Work (acts right away) */}
+          <ModeSelect />
           {scheduledHere > 0 && (
             <button
               onClick={() => actions.showRight('schedule')}
@@ -548,3 +539,35 @@ function MenuRow({ icon, label, kbd, onClick, disabled }: { icon: React.ReactNod
   )
 }
 
+
+/** Plan · Design · Work under the prompt: Design opens Design mode; Plan isn't there yet (a tooltip says so). */
+function ModeSelect() {
+  const box = useRef<HTMLDivElement>(null)
+  const [plan, setPlan] = useState<{ left: number; width: number; height: number } | null>(null)
+  // A disabled button gets no pointer: a see-through spot over Plan carries its tooltip
+  useLayoutEffect(() => {
+    const el = box.current?.querySelector<HTMLElement>('.ui-seg__opt')
+    if (el) setPlan({ left: el.offsetLeft, width: el.offsetWidth, height: el.offsetHeight })
+  }, [])
+  return (
+    <div ref={box} className="relative shrink-0">
+      <SegmentedControl
+        size="sm"
+        value="work"
+        onChange={(v) => v === 'design' && actions.openDesigner(null)}
+        aria-label={t('Mode')}
+        options={[
+          // Mode names, the same in every language
+          { value: 'plan', label: 'Plan', icon: <ListChecks size={13} />, disabled: true },
+          { value: 'design', label: 'Design', icon: <Palette size={13} /> },
+          { value: 'work', label: 'Work', icon: <Code size={13} /> }
+        ]}
+      />
+      {plan && (
+        <Tooltip content={t('Available soon')}>
+          <span tabIndex={-1} aria-hidden="true" className="absolute top-1/2 -translate-y-1/2 cursor-not-allowed" style={{ left: plan.left, width: plan.width, height: plan.height }} />
+        </Tooltip>
+      )}
+    </div>
+  )
+}

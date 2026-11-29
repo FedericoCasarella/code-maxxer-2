@@ -412,5 +412,6 @@ export default {
   "Untitled step": "Step senza titolo",
   "earlier": "precedenti",
   "more": "altri",
-  "Show fewer": "Mostra meno"
+  "Show fewer": "Mostra meno",
+  "Available soon": "Presto disponibile"
 }
