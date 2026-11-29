@@ -273,7 +273,7 @@ export const designerActions = {
     const f = await featureOfWorkspace(wsId)
     if (!f) return { text: 'This chat is not a Design mode feature', error: true }
     const ids = await generateGpt(f, String(a.prompt ?? ''), Number(a.count ?? 2), String(a.stack ?? 'Previews'), worktree)
-    await event(f.id, 'generated', `Previews generated (${ids.length})`)
+    await event(f.id, 'generated', 'Previews generated')
     changed(f.id)
     return { text: `Generated and on the board: ${ids.join(', ')}` }
   },

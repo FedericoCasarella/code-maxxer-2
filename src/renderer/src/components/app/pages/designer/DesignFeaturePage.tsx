@@ -244,7 +244,14 @@ function Timeline({ f, events }: { f: DesignFeature; events: DesignEvent[] }) {
           {ws.status === 'running' && <Badge tone="info" dot live>{t('Running')}</Badge>}
         </button>
       )}
-      <AgentTrail title={`${f.emoji} ${f.name}`} steps={steps} />
+      <AgentTrail
+        title={`${f.emoji} ${f.name}`}
+        steps={steps}
+        labels={{
+          title: t('Progress'), running: t('Working'), approval: t('Approval'), waiting: t('Needs you'), failed: t('Failed'), declined: t('Declined'), done: t('Done'),
+          pending: t('Up next'), empty: t('No steps yet'), untitled: t('Untitled step'), earlier: t('earlier'), more: t('more'), fewer: t('Show fewer'), approve: t('Approve'), decline: t('Decline')
+        }}
+      />
     </div>
   )
 }

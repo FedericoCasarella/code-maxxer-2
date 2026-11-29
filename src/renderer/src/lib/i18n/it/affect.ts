@@ -407,5 +407,10 @@ export default {
   "e.g. Checkout with coupons": "es. Checkout con coupon",
   "Previews generated": "Anteprime generate",
   "OpenAI image generation": "Generazione immagini di OpenAI",
-  "Through its MCP server": "Tramite il suo server MCP"
+  "Through its MCP server": "Tramite il suo server MCP",
+  "Declined": "Rifiutato",
+  "Untitled step": "Step senza titolo",
+  "earlier": "precedenti",
+  "more": "altri",
+  "Show fewer": "Mostra meno"
 }
