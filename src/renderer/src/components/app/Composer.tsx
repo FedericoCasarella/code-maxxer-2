@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Marquee } from './Marquee'
 import { autoformat, backspaceInList, enterInList, indentInList, toMarkdown } from '@/lib/listEditing'
-import { ArrowUp, BrainCircuit, Code, ListChecks, Palette, CalendarClock, ChevronDown, Clock, Ellipsis, Folder, Gauge, GitBranch, Mic, Plus, Shield, ShieldCheck, Square, Sunrise, Workflow, Zap } from 'lucide-react'
+import { ArrowUp, BrainCircuit, Code, Settings, TriangleAlert, ListChecks, Palette, CalendarClock, ChevronDown, Clock, Ellipsis, Folder, Gauge, GitBranch, Mic, Plus, Shield, ShieldCheck, Square, Sunrise, Workflow, Zap } from 'lucide-react'
 import { Popover } from '../affect/popover'
 import { ScheduleDialog } from './ScheduleDialog'
 import type { Attachment, ExecMode, SendOptions, Workspace } from '@shared/types'
@@ -10,6 +10,8 @@ import { cn } from '@/lib/utils'
 import { DropdownMenu, type DropdownMenuItem } from '../affect/dropdown-menu'
 import { SegmentedControl } from '../affect/segmented-control'
 import { Tooltip } from '../affect/tooltip'
+import { Card, CardFooter, CardHeader } from '../affect/card'
+import { Button } from '../affect/button'
 import { IconButton } from '../affect/icon-button'
 import { BranchPicker } from './BranchPicker'
 import { ChatModelPicker, ModelSelect, providerOf } from './ModelSelect'
@@ -68,7 +70,7 @@ function readDraft(wsId: string | undefined): Draft {
 }
 
 /** Design mode's chat: the same prompt with a heading, its own controls (the image provider) and a block when it can't run. */
-export type DesignerComposer = { heading: string; controls: ReactNode; blocked?: string | null }
+export type DesignerComposer = { heading: string; controls: ReactNode; blocked?: { title: string; text: string; action: { label: string; onClick: () => void } } | null }
 
 export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | null; autoFocus?: boolean; onSent?: (wsId: string) => void; designer?: DesignerComposer }) {
   const pipelines = useStore((s) => s.pipelines)
@@ -456,7 +458,17 @@ export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | 
         </div>
       </div>
 
-      {designer?.blocked && <div className="cm-in mt-2 rounded-lg bg-warn/10 px-3 py-2 text-[12px] text-warn">{designer.blocked}</div>}
+      {designer?.blocked && (
+        // Why the prompt can't send yet, and the way to fix it
+        <Card className="cm-in mt-2">
+          <CardHeader icon={<TriangleAlert size={15} className="text-warn" />} title={designer.blocked.title} description={designer.blocked.text} />
+          <CardFooter>
+            <Button size="sm" variant="secondary" className="ms-auto" iconRight={<Settings size={13} />} onClick={designer.blocked.action.onClick}>
+              {designer.blocked.action.label}
+            </Button>
+          </CardFooter>
+        </Card>
+      )}
       {dict.error && (
         <button onClick={dict.dismissError} className="cm-in mt-2 block px-2 text-left text-[11.5px] text-bad">
           {dict.error}

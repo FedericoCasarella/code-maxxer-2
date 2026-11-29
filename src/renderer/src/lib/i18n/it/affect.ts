@@ -420,5 +420,8 @@ export default {
   "Upload": "Carica",
   "All emoji": "Tutte le emoji",
   "A square image works best; it is shrunk to 96px.": "Meglio un'immagine quadrata: viene ridotta a 96px.",
-  "Choose an image": "Scegli un'immagine"
+  "Choose an image": "Scegli un'immagine",
+  "{provider} is not connected": "{provider} non è collegato",
+  "Connect it in Settings → Image generation to start designing.": "Collegalo in Impostazioni → Generazione immagini per iniziare a progettare.",
+  "Open settings": "Apri impostazioni"
 }

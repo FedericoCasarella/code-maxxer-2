@@ -14,6 +14,8 @@ import { Chat } from '../../Center'
 import { Marquee } from '../../Marquee'
 import { OpenAIGlyph } from '../../Logos'
 import { Board } from './Board'
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../../affect/resizable'
+import { Tooltip } from '../../../affect/tooltip'
 import { FeatureIcon } from './FeatureIcon'
 import { STATUSES } from './DesignerPage'
 
@@ -27,12 +29,29 @@ const PROVIDERS: { id: ImageProvider; label: string }[] = [
  * One feature in Design mode, full window (no app sidebar): the board in the middle, and on the right the designer's
  * chat, the artifact Work mode builds from, and – once it is being built – the timeline with the branch.
  */
+const SPLIT_KEY = 'cm2.designer.split'
+const readSplit = () => {
+  try {
+    const v = Number(localStorage.getItem(SPLIT_KEY))
+    return v >= 28 && v <= 65 ? v : 40
+  } catch {
+    return 40
+  }
+}
+const saveSplit = (v: number | undefined) => {
+  try {
+    if (v) localStorage.setItem(SPLIT_KEY, String(Math.round(v)))
+  } catch { /* ignore */ }
+}
+
 export function DesignFeaturePage({ id }: { id: string }) {
+  const [split] = useState(readSplit)
   const [f, setF] = useState<DesignFeature | null>(null)
   const [board, setBoard] = useState<DesignBoard>({ stacks: [], shots: [], links: [] })
   const [events, setEvents] = useState<DesignEvent[]>([])
   const [gen, setGen] = useState<ImageGenState | null>(null)
   const [tab, setTab] = useState<Tab>('chat')
+  const answered = useStore((s) => !!f?.workspaceId && (s.messages[f.workspaceId] ?? []).some((m) => m.role === 'assistant' && m.done))
 
   useEffect(() => {
     let live = true
@@ -63,9 +82,11 @@ export function DesignFeaturePage({ id }: { id: string }) {
   const status = STATUSES.find((s) => s.value === f.status) ?? STATUSES[0]
   const tabs: { id: Tab; label: string; icon: typeof MessageSquare }[] = [
     { id: 'chat', label: t('Chat'), icon: MessageSquare },
-    { id: 'artifact', label: t('Artifact'), icon: FileText },
+    // The artifact once the designer answered at least once
+    ...(answered || f.artifact ? [{ id: 'artifact' as const, label: t('Artifact'), icon: FileText }] : []),
     ...(f.devWorkspaceId ? [{ id: 'timeline' as const, label: t('Timeline'), icon: History }] : [])
   ]
+  const shown = tabs.some((x) => x.id === tab) ? tab : 'chat'
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-bg">
@@ -87,23 +108,34 @@ export function DesignFeaturePage({ id }: { id: string }) {
           )}
         />
       </header>
-      <div className="flex min-h-0 flex-1">
-        <Board board={board} onMove={(sid, x, y) => void window.cm.designer.moveStack(sid, x, y)} />
-        <aside className="flex w-[420px] shrink-0 flex-col border-l border-line bg-panel">
-          <div role="tablist" className="flex h-10 shrink-0 items-center gap-1 border-b border-line px-2">
-            {tabs.map((x) => (
-              <button
-                key={x.id}
-                role="tab"
-                aria-selected={tab === x.id}
-                onClick={() => setTab(x.id)}
-                className={cn('flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12.5px]', tab === x.id ? 'bg-white/[.08] text-ink' : 'text-dim hover:text-ink')}
-              >
-                <x.icon size={13} /> {x.label}
-              </button>
+      {/* The board and the designer's sidebar, resizable like the app's panes (the sidebar wide enough for the prompt) */}
+      <ResizablePanelGroup direction="horizontal" className="min-h-0 flex-1" onLayout={(sz) => saveSplit(sz[1])}>
+        <ResizablePanel defaultSize={100 - split} minSize={30} className="flex">
+          <Board board={board} onMove={(sid, x, y) => void window.cm.designer.moveStack(sid, x, y)} />
+        </ResizablePanel>
+        <ResizableHandle withHandle />
+        <ResizablePanel defaultSize={split} minSize={28} maxSize={65} className="flex">
+        <aside className="flex min-w-0 flex-1 flex-col bg-bg">
+          {/* The same icon tabs as the app's right drawer */}
+          <div className="flex h-11 shrink-0 items-center gap-0.5 border-b border-line px-2">
+            {tabs.map(({ id: tid, label, icon: Icon }) => (
+              <Tooltip key={tid} content={label} side="bottom">
+                <button
+                  onClick={() => setTab(tid)}
+                  aria-label={label}
+                  aria-pressed={shown === tid}
+                  className={cn(
+                    'relative grid h-8 w-8 shrink-0 place-items-center rounded-md transition-colors',
+                    shown === tid ? 'text-ink' : 'text-mute hover:bg-white/[.05] hover:text-dim'
+                  )}
+                >
+                  <Icon size={15} />
+                  {shown === tid && <span className="absolute -bottom-[7px] left-1.5 right-1.5 h-[2px] rounded-full bg-ink" />}
+                </button>
+              </Tooltip>
             ))}
           </div>
-          {tab === 'chat' ? (
+          {shown === 'chat' ? (
             f.workspaceId ? (
               <div className="flex min-h-0 flex-1 flex-col">
                 <Chat
@@ -111,20 +143,28 @@ export function DesignFeaturePage({ id }: { id: string }) {
                   designer={{
                     heading: t('What do you want to build?'),
                     controls: <ProviderPick f={f} />,
-                    blocked: gen && !gen[f.provider].ready ? t('Connect {provider} in Settings → Image generation to start.', { provider: PROVIDERS.find((p) => p.id === f.provider)!.label }) : null
+                    blocked:
+                      gen && !gen[f.provider].ready
+                        ? {
+                            title: t('{provider} is not connected', { provider: PROVIDERS.find((p) => p.id === f.provider)!.label }),
+                            text: t('Connect it in Settings → Image generation to start designing.'),
+                            action: { label: t('Open settings'), onClick: () => actions.openSettings('imagegen') }
+                          }
+                        : null
                   }}
                 />
               </div>
             ) : (
               <div className="p-4 text-[12.5px] text-mute">{t('This feature has no designer chat.')}</div>
             )
-          ) : tab === 'artifact' ? (
+          ) : shown === 'artifact' ? (
             <Artifact f={f} board={board} />
           ) : (
             <Timeline f={f} events={events} />
           )}
         </aside>
-      </div>
+        </ResizablePanel>
+      </ResizablePanelGroup>
     </div>
   )
 }
