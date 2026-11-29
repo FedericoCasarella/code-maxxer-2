@@ -487,9 +487,10 @@ export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | 
             onChange={(v) => (v === 'design' ? actions.openDesigner(null) : setPrefs({ planFirst: v === 'plan' }))}
             aria-label={t('Mode')}
             options={[
-              { value: 'plan', label: t('Plan'), icon: <ListChecks size={13} /> },
-              { value: 'design', label: t('Design'), icon: <Palette size={13} /> },
-              { value: 'work', label: t('Work'), icon: <Hammer size={13} /> }
+              // Mode names, the same in every language
+              { value: 'plan', label: 'Plan', icon: <ListChecks size={13} /> },
+              { value: 'design', label: 'Design', icon: <Palette size={13} /> },
+              { value: 'work', label: 'Work', icon: <Hammer size={13} /> }
             ]}
           />
           {scheduledHere > 0 && (
