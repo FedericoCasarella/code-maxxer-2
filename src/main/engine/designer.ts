@@ -10,6 +10,7 @@ import { decrypt, encrypt } from '../recon/secrets'
 import { readManifest } from './design'
 import { listModels } from './models'
 import { bin, shellEnv } from './bins'
+import * as higgsfield from './higgsfieldAuth'
 
 /*
  * Design mode: a feature is designed with an agent on a board of screenshots (references found online, previews from an
@@ -56,7 +57,7 @@ export const setDesignerWiring = (w: Wiring) => void (wiring = w)
 const changed = (featureId: string) => wiring?.emit({ type: 'designer', featureId })
 
 const IMAGE_KEY = 'designer:imagegen'
-type Stored = { higgsfield?: { url?: string; token?: string }; gpt?: { via?: 'cli' | 'api'; key?: string; model?: string } }
+type Stored = { gpt?: { via?: 'cli' | 'api'; key?: string; model?: string } }
 const FUCHSIA = '#d946ef'
 const home = (featureId: string) => join(homedir(), '.code-maxxer-2', 'design', featureId)
 const ms = (d: Date | string) => new Date(d).getTime()
@@ -149,36 +150,39 @@ export async function timeline(id: string): Promise<DesignEvent[]> {
 
 export async function imageGen(): Promise<ImageGenState> {
   const s = (await db.getSetting<Stored>(IMAGE_KEY)) ?? {}
-  const url = s.higgsfield?.url ?? ''
   const via = s.gpt?.via ?? 'cli'
   // The Codex CLI, signed in: it generates images with the user's ChatGPT plan
   const cli = existsSync(join(homedir(), '.codex', 'auth.json')) && existsSync(bin('codex'))
+  const hf = await higgsfield.connected()
   return {
-    higgsfield: { url, hasToken: !!s.higgsfield?.token, ready: !!url },
+    higgsfield: { connected: hf, ready: hf },
     gpt: { via, hasKey: !!s.gpt?.key, cli, model: s.gpt?.model || 'gpt-image-1', ready: via === 'cli' ? cli : !!s.gpt?.key }
   }
 }
 
-export async function saveImageGen(p: { higgsfield?: { url?: string; token?: string }; gpt?: { via?: 'cli' | 'api'; key?: string; model?: string } }): Promise<ImageGenState> {
+export async function saveImageGen(p: { gpt?: { via?: 'cli' | 'api'; key?: string; model?: string } }): Promise<ImageGenState> {
   const s = (await db.getSetting<Stored>(IMAGE_KEY)) ?? {}
   const keep = (next: string | undefined, prev: string | undefined) => (next === undefined ? prev : next === '' ? undefined : encrypt(next))
-  const out: Stored = {
-    higgsfield: { url: p.higgsfield?.url ?? s.higgsfield?.url, token: keep(p.higgsfield?.token, s.higgsfield?.token) },
-    gpt: { via: p.gpt?.via ?? s.gpt?.via, key: keep(p.gpt?.key, s.gpt?.key), model: p.gpt?.model ?? s.gpt?.model }
-  }
-  await db.setSetting(IMAGE_KEY, out)
+  await db.setSetting(IMAGE_KEY, { gpt: { via: p.gpt?.via ?? s.gpt?.via, key: keep(p.gpt?.key, s.gpt?.key), model: p.gpt?.model ?? s.gpt?.model } } satisfies Stored)
   return imageGen()
 }
 
-/** The designer branch's extra MCP server: Higgsfield, when it is the feature's provider and is set up. */
+/** Higgsfield: sign in with OAuth in the browser, or sign out */
+export async function higgsfieldConnect(): Promise<ImageGenState> {
+  await higgsfield.connect()
+  return imageGen()
+}
+export async function higgsfieldDisconnect(): Promise<ImageGenState> {
+  await higgsfield.disconnect()
+  return imageGen()
+}
+
+/** The designer branch's extra MCP server: Higgsfield, when it is the feature's provider and signed in. */
 export async function designerMcp(wsId: string): Promise<Record<string, { type: 'http'; url: string; headers?: Record<string, string> }>> {
   const f = await featureOfWorkspace(wsId)
   if (!f || f.provider !== 'higgsfield') return {}
-  const s = (await db.getSetting<Stored>(IMAGE_KEY)) ?? {}
-  const url = s.higgsfield?.url
-  if (!url) return {}
-  const token = decrypt(s.higgsfield?.token)
-  return { higgsfield: { type: 'http', url, ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}) } }
+  const token = await higgsfield.accessToken()
+  return token ? { higgsfield: { type: 'http', url: higgsfield.HIGGSFIELD_MCP, headers: { Authorization: `Bearer ${token}` } } } : {}
 }
 
 /* ---------- The designer agent ---------- */

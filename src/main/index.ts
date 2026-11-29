@@ -1023,7 +1023,7 @@ function handlers() {
   docs.setDocsWiring(sendNow, (projectId, name, branch) => newWorkspace(projectId, name, branch))
   // Design mode: features designed on a board with the designer agent, then built in Work mode
   designer.setDesignerWiring({ emit, send: sendNow, newWorkspace: (projectId, name) => newWorkspace(projectId, name) })
-  for (const m of ['list', 'create', 'update', 'remove', 'board', 'moveStack', 'updateShot', 'timeline', 'develop', 'imageGen', 'saveImageGen'] as const)
+  for (const m of ['list', 'create', 'update', 'remove', 'board', 'moveStack', 'updateShot', 'timeline', 'develop', 'imageGen', 'saveImageGen', 'higgsfieldConnect', 'higgsfieldDisconnect'] as const)
     ipcMain.handle(`designer:${m}`, (_e, ...a: unknown[]) => (designer[m] as (...x: unknown[]) => unknown)(...a))
   for (const [name, fn] of Object.entries(designer.designerActions))
     registerAppAction(name, async (wsId, args) => {

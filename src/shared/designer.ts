@@ -56,7 +56,8 @@ export type DesignEvent = { id: string; kind: DesignEventKind; title: string; at
 
 /** Image generation providers (Settings → Image generation). Secrets never leave the main process. */
 export type ImageGenState = {
-  higgsfield: { url: string; hasToken: boolean; ready: boolean }
+  /** Signed in to Higgsfield's MCP server with OAuth */
+  higgsfield: { connected: boolean; ready: boolean }
   /** via cli: the Codex CLI with the user's ChatGPT sign-in · api: the OpenAI Images API with a key */
   gpt: { via: 'cli' | 'api'; hasKey: boolean; cli: boolean; model: string; ready: boolean }
 }
@@ -74,5 +75,8 @@ export type DesignerApi = {
   develop(id: string): Promise<string>
   imageGen(): Promise<ImageGenState>
   /** Empty string removes a secret, undefined keeps it */
-  saveImageGen(p: { higgsfield?: { url?: string; token?: string }; gpt?: { via?: 'cli' | 'api'; key?: string; model?: string } }): Promise<ImageGenState>
+  saveImageGen(p: { gpt?: { via?: 'cli' | 'api'; key?: string; model?: string } }): Promise<ImageGenState>
+  /** Opens Higgsfield's OAuth sign-in in the browser; resolves once connected */
+  higgsfieldConnect(): Promise<ImageGenState>
+  higgsfieldDisconnect(): Promise<ImageGenState>
 }

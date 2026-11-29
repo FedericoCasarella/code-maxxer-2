@@ -145,10 +145,13 @@ export function SettingsPage(_: { leftCollapsed: boolean; onExpandLeft: () => vo
   )
 }
 
-export function Group({ title, children, hint }: { title: string; children: ReactNode; hint?: string }) {
+export function Group({ title, children, hint, icon }: { title: string; children: ReactNode; hint?: string; icon?: ReactNode }) {
   return (
     <section className="mb-7">
-      <h2 className="mb-2 text-[14px] font-semibold">{title}</h2>
+      <h2 className="mb-2 flex items-center gap-2 text-[14px] font-semibold">
+        {icon}
+        {title}
+      </h2>
       {hint && <p className="-mt-1 mb-2 text-[12px] text-mute">{hint}</p>}
       <div className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-raised/40">{children}</div>
     </section>
