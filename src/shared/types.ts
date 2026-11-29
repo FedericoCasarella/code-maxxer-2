@@ -638,6 +638,8 @@ export type Api = {
   watchFiles(workspaceId: string): Promise<void>
   /** A local image as a data URL (null when it isn't an image or is too big). */
   imageData(path: string): Promise<string | null>
+  /** The system emoji picker, typing into the focused field */
+  emojiPanel(): Promise<void>
   /** Where a file dropped from Finder lives on disk ('' when it isn't a file on disk). */
   pathForFile(file: File): string
   /** Copies files or folders dropped from Finder into a folder of the branch ('' = its root). */

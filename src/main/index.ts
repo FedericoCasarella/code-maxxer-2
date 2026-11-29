@@ -923,6 +923,7 @@ function handlers() {
     if (ws) await watchWorkspace(id, ws.worktreePath, (event) => emit({ type: 'files', workspaceId: id, event }))
   })
   // Images the agent read (screenshots, assets): shown inline in the chat.
+  ipcMain.handle('app:emojiPanel', () => app.showEmojiPanel())
   ipcMain.handle('files:image', async (_e, path: string) => {
     const mime = IMAGE_MIME[path.toLowerCase().split('.').pop() ?? '']
     if (!mime) return null

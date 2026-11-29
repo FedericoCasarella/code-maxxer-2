@@ -99,6 +99,7 @@ const api: Omit<Api, 'recon' | 'scm' | 'design' | 'learning' | 'brainAll' | 'aut
   editQueued: (id, text) => ipcRenderer.invoke('queue:edit', id, text),
   watchFiles: (id) => ipcRenderer.invoke('files:watch', id),
   imageData: (path) => ipcRenderer.invoke('files:image', path),
+  emojiPanel: () => ipcRenderer.invoke('app:emojiPanel'),
   pathForFile: (file) => {
     try {
       return webUtils.getPathForFile(file)

@@ -152,7 +152,7 @@ export function NewFeatureDialog({ projectId, onClose }: { projectId: string; on
     >
       <div className="flex flex-col gap-3">
         <div className="flex gap-2">
-          <TextField className="w-16" label={t('Icon')} value={emoji} onChange={(e) => setEmoji(e.target.value)} maxLength={4} />
+          <EmojiPick value={emoji} onChange={setEmoji} />
           <TextField
             ref={nameRef}
             className="flex-1"
@@ -170,5 +170,43 @@ export function NewFeatureDialog({ projectId, onClose }: { projectId: string; on
         {error && <div className="rounded-lg bg-bad/10 px-3 py-2 text-[12px] text-bad">{error}</div>}
       </div>
     </Dialog>
+  )
+}
+
+/** The feature's icon: a click opens the system emoji picker, the chosen emoji takes its place. */
+function EmojiPick({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const input = useRef<HTMLInputElement>(null)
+  const open = () => {
+    const el = input.current
+    if (!el) return
+    el.value = ''
+    el.focus()
+    void window.cm.emojiPanel()
+  }
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-[12.5px] font-medium text-ink">{t('Icon')}</span>
+      <button
+        type="button"
+        onClick={open}
+        aria-label={t('Choose an emoji')}
+        title={t('Choose an emoji')}
+        className="relative grid size-9 place-items-center rounded-lg border border-line-strong bg-raised text-[18px] hover:border-white/25"
+      >
+        {value || '✨'}
+        {/* What the picker types lands here, out of sight */}
+        <input
+          ref={input}
+          tabIndex={-1}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 opacity-0"
+          onChange={(e) => {
+            const picked = [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(e.target.value)].map((x) => x.segment).pop()
+            if (picked) onChange(picked)
+            e.target.blur()
+          }}
+        />
+      </button>
+    </div>
   )
 }

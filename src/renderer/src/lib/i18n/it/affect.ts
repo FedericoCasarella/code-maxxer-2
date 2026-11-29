@@ -413,5 +413,6 @@ export default {
   "earlier": "precedenti",
   "more": "altri",
   "Show fewer": "Mostra meno",
-  "Available soon": "Presto disponibile"
+  "Available soon": "Presto disponibile",
+  "Choose an emoji": "Scegli un'emoji"
 }
