@@ -20,6 +20,7 @@ import { bin, shellEnv } from './bins'
 import { userPrimitiveHooks } from './primitiveHooks'
 import * as plans from './plans'
 import { designProtocol, designRule } from './design'
+import { designerMcp, designerProtocol } from './designer'
 import { afterRun, agentLessons, lessonsRule } from './learning'
 import { globalRulesRule, maybeSweep } from './brainAll'
 import { effectivePipeline, loopStatsRule, reviewLoop } from './loops'
@@ -424,6 +425,8 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
   // Pipeline mode: the run state lives here (mirror) and in the MCP server (authority).
   let run: PipelineRunState | null = null
   let appendPrompt = ''
+  // The designer agent's role, only in a Design mode feature's own chat
+  const designerRole = await designerProtocol(ws.id, ws.worktreePath)
   let model = opts.model
   // Small, routine tasks (git operations, quick questions) go to the cheapest model: same result, a fraction of the cost.
   const small =
@@ -491,7 +494,8 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
       'Use mcp__cm2__brain_search before re-investigating known problems and mcp__cm2__brain_record to save issues, lessons and decisions worth keeping. ' +
       (await mainBranchRule(ws)) +
       (await projectNotesRule(ws)) +
-      COMMIT_RULE + ' ' + TERMINAL_RULE + BROWSER_RULE + ' ' + PLAN_RULE + ' ' + ASK_RULE + ' ' + WATCH_RULE + DB_RULE + ((await designProtocol(ws.id)) || designRule(ws.worktreePath)) +
+      COMMIT_RULE + ' ' + TERMINAL_RULE + BROWSER_RULE + ' ' + PLAN_RULE + ' ' + ASK_RULE + ' ' + WATCH_RULE + DB_RULE + (designerRole || (await designProtocol(ws.id)) || designRule(ws.worktreePath)) +
+      (opts.planFirst ? ' PLAN MODE: before changing any file, propose the plan with mcp__cm2__plan_propose and wait until the user approves it.' : '') +
       ((r) => (r ? '\n\n' + r : ''))(await lessonsRule(ws.projectId)) +
       ((r) => (r ? '\n\n' + r : ''))(await globalRulesRule()) +
       (await linkedRule(ws.id)) +
@@ -556,6 +560,10 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
     }
   }
 
+  // Design mode: the designer's branch also gets the image provider's MCP server (Higgsfield) and web search
+  const extraMcp = designerRole ? await designerMcp(ws.id) : {}
+  Object.assign(mcpConfig.mcpServers as Record<string, unknown>, extraMcp)
+
   // No Claude Code on this Mac: the run goes to the installed provider instead (Codex), not to a CLI that isn't there.
   model = await usableModel(model)
   const provider = providerOf(model)
@@ -604,10 +612,10 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
       '--setting-sources', 'project,local',
       '--disable-slash-commands',
       '--no-chrome',
-      '--tools', AGENT_TOOLS,
+      '--tools', designerRole ? AGENT_TOOLS + ',WebSearch,WebFetch' : AGENT_TOOLS,
       // Per-machine bits go to the first user message so the system prompt cache is shared across workspaces.
       '--exclude-dynamic-system-prompt-sections',
-      '--allowedTools', 'mcp__cm2'
+      '--allowedTools', ['mcp__cm2', ...Object.keys(extraMcp).map((k) => `mcp__${k}`), ...(designerRole ? ['WebSearch', 'WebFetch'] : [])].join(',')
     ]
     // No background tasks: a subagent or command left running in the background outlives the turn, the turn ends
     // "waiting for it" and the run stops mid-node. Subagents still run in parallel, in the foreground.

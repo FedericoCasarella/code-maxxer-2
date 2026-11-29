@@ -83,6 +83,8 @@ create index if not exists scheduled_due on scheduled_runs(status, at);
 alter table brain_entries add column if not exists gh_number int;
 alter table brain_entries add column if not exists severity text not null default 'blocking';
 alter table workspaces add column if not exists linked_to text;
+alter table workspaces add column if not exists color text;
+alter table workspaces add column if not exists hidden boolean not null default false;
 alter table projects add column if not exists linked text[] not null default '{}';
 alter table brain_entries add column if not exists gh_url text;
 alter table brain_entries add column if not exists gh_synced text;
@@ -132,10 +134,16 @@ const toProject = (r: any): Project => ({
 })
 const toWorkspace = (r: any): Workspace => ({
   id: r.id, projectId: r.project_id, name: r.name, branch: r.branch, worktreePath: r.worktree_path,
-  status: r.status, sessionId: r.session_id, updatedAt: r.updated_at.toISOString(), linkedTo: r.linked_to ?? null
+  status: r.status, sessionId: r.session_id, updatedAt: r.updated_at.toISOString(), linkedTo: r.linked_to ?? null,
+  color: r.color ?? null, hidden: r.hidden ?? false
 })
 
 export const db = {
+  /** A branch's color in the sidebar (Design mode's builds are fuchsia), and whether it stays out of it (the designer's chats). */
+  async setWorkspaceLook(id: string, look: { color?: string | null; hidden?: boolean }): Promise<Workspace> {
+    const r = await pool.query('update workspaces set color=coalesce($2, color), hidden=coalesce($3, hidden) where id=$1 returning *', [id, look.color ?? null, look.hidden ?? null])
+    return toWorkspace(r.rows[0])
+  },
   async projects(): Promise<Project[]> {
     return (await pool.query('select * from projects order by sort, created_at')).rows.map(toProject)
   },

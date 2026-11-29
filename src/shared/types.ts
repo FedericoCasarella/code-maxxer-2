@@ -49,6 +49,10 @@ export type Workspace = {
   updatedAt: string
   /** A twin branch in another project, worked on by the chat with this id (multi-repo features). */
   linkedTo?: string | null
+  /** Its color in the sidebar (a feature built from Design mode is fuchsia) */
+  color?: string | null
+  /** Kept out of the sidebar: the designer agent's own chats */
+  hidden?: boolean
 }
 
 /** Node roles a pipeline can contain. The single agent plays each role in turn; `script` runs a command (no AI) and `gate` waits for the user's approval. */
@@ -298,6 +302,8 @@ export type SendOptions = {
   userMessageId?: string
   /** Internal: queued prompts sent together. Each stays its own message in the chat; text is all of them joined. */
   batch?: { text: string; attachments?: Attachment[] }[]
+  /** Plan mode: the agent proposes a plan and waits for approval before changing files */
+  planFirst?: boolean
 }
 
 export type ScheduledRun = {
@@ -422,6 +428,8 @@ export type EngineEvent =
   /** Claude CLI sign-in, started on its own when a run says it is not logged in. */
   | { type: 'claudeLogin'; state: ClaudeLoginState }
   | { type: 'automations' }
+  /** A Design mode feature changed (board, artifact, timeline) */
+  | { type: 'designer'; featureId: string }
   | { type: 'dictation'; event: 'ready' | 'status' | 'partial' | 'final' | 'level' | 'error' | 'end'; text?: string; message?: string; level?: number }
   | { type: 'usage'; usage: UsageSnapshot }
   /** Ask the UI to switch to a branch chat (e.g. after a fork). */
@@ -487,6 +495,7 @@ export type Api = {
   learning: import('./learning').LearningApi
   brainAll: import('./learning').GlobalBrainApi
   automations: import('./automations').AutomationsApi
+  designer: import('./designer').DesignerApi
   report: import('./report').ReportApi
   skills: import('./skills').SkillsApi
   security: import('./security').SecurityApi

@@ -10,7 +10,7 @@ import type { SkillsApi } from '../shared/skills'
 import type { SecurityApi } from '../shared/security'
 import type { ExchangeApi } from '../shared/exchange'
 
-const api: Omit<Api, 'recon' | 'scm' | 'design' | 'learning' | 'brainAll' | 'automations' | 'report' | 'skills' | 'security' | 'exchange' | 'project' | 'preview' | 'terminal' | 'docs' | 'databases' | 'claudeLogin'> = {
+const api: Omit<Api, 'recon' | 'scm' | 'design' | 'learning' | 'brainAll' | 'automations' | 'designer' | 'report' | 'skills' | 'security' | 'exchange' | 'project' | 'preview' | 'terminal' | 'docs' | 'databases' | 'claudeLogin'> = {
   listProjects: () => ipcRenderer.invoke('projects:list'),
   openLogs: () => ipcRenderer.invoke('logs:open'),
   logError: (where, message) => ipcRenderer.invoke('logs:error', where, message),
@@ -159,6 +159,10 @@ const automations = Object.fromEntries(
   ['list', 'runs', 'runTimes', 'save', 'setEnabled', 'remove', 'runNow'].map((m) => [m, (...a: unknown[]) => ipcRenderer.invoke(`automations:${m}`, ...a)])
 ) as unknown as AutomationsApi
 
+const designer = Object.fromEntries(
+  ['list', 'create', 'update', 'remove', 'board', 'moveStack', 'updateShot', 'timeline', 'develop', 'imageGen', 'saveImageGen'].map((m) => [m, (...a: unknown[]) => ipcRenderer.invoke(`designer:${m}`, ...a)])
+)
+
 const brainAll = Object.fromEntries(
   ['state', 'decideRule', 'setRuleStatus', 'removeRule', 'decideAgent', 'sweep'].map((m) => [m, (...a: unknown[]) => ipcRenderer.invoke(`brainAll:${m}`, ...a)])
 )
@@ -190,4 +194,4 @@ const docs = Object.fromEntries(['state', 'setEnabled', 'page', 'asset', 'write'
 const terminal = Object.fromEntries(['open', 'write', 'resize', 'close', 'tabs', 'add'].map((m) => [m, (...a: unknown[]) => ipcRenderer.invoke(`terminal:${m}`, ...a)]))
 const preview = Object.fromEntries(['start', 'stop', 'state', 'redetect'].map((m) => [m, (wsId: string) => ipcRenderer.invoke(`preview:${m}`, wsId)]))
 const claudeLogin = { start: () => ipcRenderer.invoke('claudeLogin:start'), state: () => ipcRenderer.invoke('claudeLogin:state') }
-contextBridge.exposeInMainWorld('cm', { ...api, recon, scm, design, learning, brainAll, automations, report, skills, security, exchange, project, preview, terminal, docs, databases, claudeLogin })
+contextBridge.exposeInMainWorld('cm', { ...api, recon, scm, design, learning, brainAll, automations, designer, report, skills, security, exchange, project, preview, terminal, docs, databases, claudeLogin })

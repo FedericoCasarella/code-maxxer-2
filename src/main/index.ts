@@ -45,6 +45,7 @@ import * as loops from './engine/loops'
 import { log, openLogs, startCrashReporter, startLogger, watchWindow } from './logger'
 import * as language from './engine/language'
 import * as automations from './engine/automations'
+import * as designer from './engine/designer'
 import { assistPipeline } from './engine/pipelineAssist'
 import { projectReport, REPORT_SCHEMA } from './engine/report'
 import * as skillstore from './engine/skillstore'
@@ -1019,6 +1020,19 @@ function handlers() {
   const sendNow = (o: SendOptions) => void orch.send(o, emit, MCP_SCRIPT).catch(() => {})
   security.setSecurityWiring(emit, sendNow, (projectId, name, branch) => newWorkspace(projectId, name, branch))
   docs.setDocsWiring(sendNow, (projectId, name, branch) => newWorkspace(projectId, name, branch))
+  // Design mode: features designed on a board with the designer agent, then built in Work mode
+  designer.setDesignerWiring({ emit, send: sendNow, newWorkspace: (projectId, name) => newWorkspace(projectId, name) })
+  for (const m of ['list', 'create', 'update', 'remove', 'board', 'moveStack', 'updateShot', 'timeline', 'develop', 'imageGen', 'saveImageGen'] as const)
+    ipcMain.handle(`designer:${m}`, (_e, ...a: unknown[]) => (designer[m] as (...x: unknown[]) => unknown)(...a))
+  for (const [name, fn] of Object.entries(designer.designerActions))
+    registerAppAction(name, async (wsId, args) => {
+      const ws = await db.workspace(wsId)
+      try {
+        return await fn(wsId, args, ws?.worktreePath ?? '')
+      } catch (e) {
+        return { text: (e as Error).message, error: true }
+      }
+    })
   security.registerSecurityActions(registerAppAction)
   ipcMain.handle('security:dashboard', (_e, pid: string, days: number) => security.dashboard(pid, days))
   ipcMain.handle('security:scan', (_e, pid: string, targets: any[]) => security.scan(pid, targets))
@@ -1098,6 +1112,7 @@ app.whenReady().then(async () => {
     await pool.query(brainAll.BRAIN_ALL_SCHEMA)
     await pool.query(loops.LOOPS_SCHEMA)
     await pool.query(automations.AUTOMATIONS_SCHEMA)
+    await pool.query(designer.DESIGNER_SCHEMA)
     await pool.query(REPORT_SCHEMA)
     // No agent runs at launch: runs still marked "running" lost theirs (a crash, a forced quit) – they end as stopped
     for (const r of (await pool.query("select distinct workspace_id from pipeline_runs where state->>'status' = 'running'")).rows)

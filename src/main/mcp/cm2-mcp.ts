@@ -170,7 +170,7 @@ async function app(action: string, args: unknown): Promise<string> {
   const r = await res.json()
   return r.text
 }
-const APP_ACTIONS = new Set(['recon', 'security_status', 'security_scan', 'security_update', 'env_info', 'env_exec', 'env_files', 'env_upload', 'automation_list', 'automation_save', 'automation_run', 'automation_pause', 'deploy_start', 'deploy_status', 'deploy_progress', 'project_link', 'terminal_run', 'terminal_read', 'branch_watch', 'db_list', 'db_schema', 'db_query'])
+const APP_ACTIONS = new Set(['recon', 'security_status', 'security_scan', 'security_update', 'env_info', 'env_exec', 'env_files', 'env_upload', 'automation_list', 'automation_save', 'automation_run', 'automation_pause', 'deploy_start', 'deploy_status', 'deploy_progress', 'project_link', 'terminal_run', 'terminal_read', 'branch_watch', 'db_list', 'db_schema', 'db_query', 'design_board_add', 'design_generate', 'design_link', 'design_artifact'])
 
 async function browser(action: string, args: unknown): Promise<{ text: string; image?: string; error?: boolean }> {
   const url = process.env.CM2_BRIDGE_URL
@@ -577,6 +577,56 @@ const TOOLS = [
         timeout_sec: { type: 'number' }
       },
       required: ['env', 'command']
+    }
+  },
+  {
+    name: 'design_board_add',
+    description:
+      'Design mode only: put an image on the feature\'s board. path: a .png/.jpg you saved (e.g. with browser_screenshot save_to), or url: an image URL (a generated image, a reference). ' +
+      'stack: the pile it goes in (made if missing, e.g. "References", "Empty state"); title and description: what it shows and what to take from it; source: generated | reference.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string' },
+        url: { type: 'string' },
+        title: { type: 'string' },
+        description: { type: 'string' },
+        stack: { type: 'string' },
+        source: { type: 'string', enum: ['generated', 'reference'] }
+      },
+      required: ['title']
+    }
+  },
+  {
+    name: 'design_generate',
+    description: 'Design mode only, when the feature\'s provider is GPT: generate 1–3 preview screenshots of the feature from a detailed prompt (layout, content, style, the design system) and put them on the board in the given stack.',
+    inputSchema: {
+      type: 'object',
+      properties: { prompt: { type: 'string' }, count: { type: 'number' }, stack: { type: 'string' } },
+      required: ['prompt']
+    }
+  },
+  {
+    name: 'design_link',
+    description: 'Design mode only: draw an arrow from one pile of screenshots to another on the board (an iteration that follows from an earlier one, or the next step of the flow).',
+    inputSchema: {
+      type: 'object',
+      properties: { from_stack: { type: 'string' }, to_stack: { type: 'string' }, label: { type: 'string' } },
+      required: ['from_stack', 'to_stack']
+    }
+  },
+  {
+    name: 'design_artifact',
+    description:
+      'Design mode only: write (or rewrite) the feature\'s artifact, what Work mode builds it from: summary, sections ({title, text} – Goal, User flow, Screens, States and edge cases, Security, Design system, Out of scope) and shots (the ids of the board\'s screenshots that define it, in order).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        summary: { type: 'string' },
+        sections: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, text: { type: 'string' } }, required: ['title', 'text'] } },
+        shots: { type: 'array', items: { type: 'string' } }
+      },
+      required: ['summary', 'sections']
     }
   },
   {
