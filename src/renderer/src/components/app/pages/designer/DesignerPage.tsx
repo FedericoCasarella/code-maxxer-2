@@ -63,7 +63,7 @@ export function DesignerPage({ leftCollapsed, onExpandLeft }: { leftCollapsed: b
             <ProjectPicker value={projectId} onChange={(id) => id && setProjectId(id)} />
           </div>
           {items && items.length === 0 ? (
-            <div className="py-20">
+            <div>
               <EmptyState
                 icon={<Sparkles size={18} />}
                 title={t('Nothing designed yet')}
