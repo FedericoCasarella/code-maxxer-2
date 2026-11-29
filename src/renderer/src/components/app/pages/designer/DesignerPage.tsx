@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { CalendarDays, CircleDot, MoreHorizontal, Palette, Pencil, Plus, Shapes, Sparkles, Trash2 } from 'lucide-react'
+import { CalendarDays, CircleDot, GitBranch, MoreHorizontal, Palette, Pencil, Plus, Shapes, Sparkles, Trash2 } from 'lucide-react'
 import type { DesignFeature, DesignKind, DesignStatus } from '@shared/designer'
-import { actions } from '@/lib/store'
+import { actions, useStore } from '@/lib/store'
 import { t } from '@/lib/i18n'
 import { Badge } from '../../../affect/badge'
 import { Button } from '../../../affect/button'
@@ -36,6 +36,8 @@ export function DesignerPage({ leftCollapsed, onExpandLeft }: { leftCollapsed: b
   const [projectId, setProjectId] = usePickedProject()
   const [items, setItems] = useState<DesignFeature[] | null>(null)
   const [creating, setCreating] = useState(false)
+  const workspaces = useStore((s) => s.workspaces)
+  const branchOf = (f: DesignFeature) => (f.devWorkspaceId ? workspaces.find((w) => w.id === f.devWorkspaceId) : undefined)
   const [editing, setEditing] = useState<DesignFeature | null>(null)
   const [toDelete, setToDelete] = useState<DesignFeature | null>(null)
 
@@ -96,6 +98,21 @@ export function DesignerPage({ leftCollapsed, onExpandLeft }: { leftCollapsed: b
                       <Marquee className="min-w-0 font-medium text-ink" delay={300} hoverTarget=".design-row">{f.name}</Marquee>
                     </div>
                   )
+                },
+                {
+                  // The branch it is being built on (Develop feature), fuchsia like in the sidebar
+                  id: 'branch', label: t('Branch'), icon: <GitBranch />, filter: 'options', value: (f) => branchOf(f)?.branch ?? '',
+                  render: (f) => {
+                    const w = branchOf(f)
+                    return w ? (
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <GitBranch size={12} className="shrink-0" style={{ color: w.color ?? undefined }} />
+                        <Marquee className="min-w-0 font-mono text-[12px] text-dim" delay={300} hoverTarget=".design-row">{w.branch}</Marquee>
+                      </span>
+                    ) : (
+                      <span className="text-mute">—</span>
+                    )
+                  }
                 },
                 { id: 'kind', label: t('Type'), icon: <CircleDot />, filter: 'options', value: (f) => kindLabel(f.kind), render: (f) => <span className="text-dim">{kindLabel(f.kind)}</span> },
                 {
