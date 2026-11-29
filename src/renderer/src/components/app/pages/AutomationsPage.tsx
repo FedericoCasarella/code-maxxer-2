@@ -194,12 +194,11 @@ export function AutomationsPage({ leftCollapsed, onExpandLeft }: Props) {
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className={cn('px-6 py-5', current ? 'mx-auto max-w-[1200px]' : '')}>
           {current ? (
-            <Detail key={current.id} a={current} project={projects.find((p) => p.id === current.projectId)} runs={runs.filter((r) => r.automationId === current.id)} onOpenRun={setRun} />
+            <Detail key={current.id} a={current} project={projects.find((p) => p.id === current.projectId)} runs={runs.filter((r) => r.automationId === current.id)} onOpenRun={setRun} daily={<DailyRuns a={current} times={times.filter((x) => x.automationId === current.id)} span={span} setSpan={setSpan} />} />
           ) : items !== null && list.length === 0 && tab === 'automations' ? (
             <Empty onCreate={() => create()} onTemplate={(id) => create(fromTemplate(TEMPLATES.find((x) => x.id === id)!, picked ?? '', workspaces))} />
           ) : (
             <>
-              {tab === 'automations' && <DailyRuns items={list} times={times} span={span} setSpan={setSpan} />}
               <div className="flex items-center gap-2">
                 <TextField
                   size="sm"
@@ -412,7 +411,7 @@ function Panel({ title, action, children, className }: { title: ReactNode; actio
 }
 
 /** One automation: what it does, when, where, and how its runs went. */
-function Detail({ a, project, runs, onOpenRun }: { a: Automation; project: Project | undefined; runs: AutomationRun[]; onOpenRun: (r: AutomationRun) => void }) {
+function Detail({ a, project, runs, onOpenRun, daily }: { a: Automation; project: Project | undefined; runs: AutomationRun[]; onOpenRun: (r: AutomationRun) => void; daily: ReactNode }) {
   const workspaces = useStore((s) => s.workspaces)
   const models = useStore((s) => s.models)
   const pipelines = useStore((s) => s.pipelines)
@@ -443,6 +442,8 @@ function Detail({ a, project, runs, onOpenRun }: { a: Automation; project: Proje
         <Tile label={t('Next run')} value={nextRunLabel(a)} sub={tr.kind !== 'schedule' ? t('When it happens') : !a.enabled ? t('Paused') : a.nextRun ? absolute(a.nextRun) : '—'} />
         <Tile label={t('Est. spend')} value={a.spend > 0 ? usd(a.spend) : t('No runs')} sub={t('Model cost of all its runs')} />
       </div>
+
+      <div className="mt-5">{daily}</div>
 
       <div className="mt-5 grid grid-cols-[minmax(0,1fr)_300px] items-start gap-4">
         <div className="flex min-w-0 flex-col gap-4">
@@ -666,8 +667,8 @@ function TabBtn({ active, onClick, label, count }: { active: boolean; onClick: (
   )
 }
 
-/** Every automation's runs per day over the last 7, 30 or 90 days: affectUI Tool Activity, one row per automation. */
-function DailyRuns({ items, times, span, setSpan }: { items: Automation[]; times: { automationId: string; at: number }[]; span: '7' | '30' | '90'; setSpan: (v: '7' | '30' | '90') => void }) {
+/** How many times this automation ran each day over the last 7, 30 or 90 days: affectUI Tool Activity. */
+function DailyRuns({ a, times, span, setSpan }: { a: Automation; times: { automationId: string; at: number }[]; span: '7' | '30' | '90'; setSpan: (v: '7' | '30' | '90') => void }) {
   const n = Number(span)
   const days = useMemo(() => {
     const key = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
@@ -685,11 +686,9 @@ function DailyRuns({ items, times, span, setSpan }: { items: Automation[]; times
     }
     return out
   }, [times, n])
-  // Rows: the automations that ran in the stretch, most runs first
-  const total = (id: string) => days.reduce((a, d) => a + (d.counts[id] ?? 0), 0)
-  const tools = items.filter((a) => total(a.id) > 0).sort((a, b) => total(b.id) - total(a.id)).map((a) => ({ id: a.id, name: a.name }))
+  const tools = [{ id: a.id, name: a.name }]
   return (
-    <div className="mb-5 flex flex-col gap-2">
+    <div className="flex flex-col gap-2">
       <div className="flex justify-end">
         <SegmentedControl
           size="sm"
