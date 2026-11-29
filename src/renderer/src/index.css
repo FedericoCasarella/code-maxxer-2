@@ -246,6 +246,9 @@ body {
 /* Room between the card's header (and its hover) and the loop under it */
 .ui-alp.cm-loop { margin-top: 8px; }
 
+/* Report: the KPI chart as wide as the panel, like the cards around it */
+.ui-kpi.cm-full { max-width: none; }
+
 /* Chat plan: full width of the message column */
 .ui-pl.cm-plan-full { max-width: none; }
 

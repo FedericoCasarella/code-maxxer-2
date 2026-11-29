@@ -140,6 +140,7 @@ function Body({ r, live }: { r: ProjectReport; live: boolean }) {
 
       <div className="px-2">
         <KpiChart
+          className="cm-full"
           title={unit === 'week' ? t('Work per week') : t('Work per day')}
           value={fmtMin(agentMin)}
           labels={r.days.map((d) => d.label)}
