@@ -228,6 +228,8 @@ export function NewFeatureDialog({ projectId, onClose, feature }: { projectId: s
 /** Deleting a feature: two answers, the feature alone or with its branches (they stay unless the user picks that). */
 function DeleteFeature({ f, onClose, onDeleted }: { f: DesignFeature; onClose: () => void; onDeleted: () => void }) {
   const [busy, setBusy] = useState<'only' | 'all' | null>(null)
+  const workspaces = useStore((s) => s.workspaces)
+  const branches = [f.devWorkspaceId, f.workspaceId].map((id) => workspaces.find((w) => w.id === id)).filter((w) => !!w)
   const [error, setError] = useState<string | null>(null)
   const go = async (all: boolean) => {
     setBusy(all ? 'all' : 'only')
@@ -261,7 +263,17 @@ function DeleteFeature({ f, onClose, onDeleted }: { f: DesignFeature; onClose: (
         </>
       }
     >
-      {error && <div className="selectable rounded-lg bg-bad/10 px-3 py-2 text-[12px] text-bad">{error}</div>}
+      {/* The branches "Feature and branches" deletes */}
+      {branches.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {branches.map((w) => (
+            <Badge key={w.id} icon={<GitBranch size={12} style={{ color: w.color ?? undefined }} />}>
+              <span className="font-mono">{w.branch}</span>
+            </Badge>
+          ))}
+        </div>
+      )}
+      {error && <div className="selectable mt-2 rounded-lg bg-bad/10 px-3 py-2 text-[12px] text-bad">{error}</div>}
     </Dialog>
   )
 }
