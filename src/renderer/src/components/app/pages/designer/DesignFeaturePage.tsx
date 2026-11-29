@@ -202,6 +202,7 @@ function ProviderPick({ f }: { f: DesignFeature }) {
       side="top"
       align="end"
       settings={false}
+      className="cm-providers"
     />
   )
 }

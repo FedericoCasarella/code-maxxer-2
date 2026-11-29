@@ -260,6 +260,12 @@ body {
 .ui-gf.cm-floor { --ui-gf-bg: var(--color-bg); opacity: 0.35; -webkit-mask-image: linear-gradient(to top, #000 55%, transparent); mask-image: linear-gradient(to top, #000 55%, transparent); }
 .ui-gf.cm-floor .ui-gf-layer { transform: scaleY(2.2); transform-origin: 50% 100%; }
 
+/* Design mode's image provider picker (affectUI Model Picker): no speed/quality/cost columns, bigger brand icons */
+.ui-mdp.cm-providers .ui-mdp__cols { display: none; }
+.ui-mdp.cm-providers .ui-mdp__option .ui-mdp__glyph { width: 30px; height: 30px; border-radius: 8px; }
+.ui-mdp.cm-providers .ui-mdp__option .ui-mdp__glyph > svg, .ui-mdp.cm-providers .ui-mdp__option .ui-mdp__glyph > img { width: 20px; height: 20px; }
+.ui-mdp.cm-providers .ui-mdp__trigger .ui-mdp__glyph > svg, .ui-mdp.cm-providers .ui-mdp__trigger .ui-mdp__glyph > img { width: 16px; height: 16px; }
+
 /* Chat plan: full width of the message column */
 .ui-pl.cm-plan-full { max-width: none; }
 
