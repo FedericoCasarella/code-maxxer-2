@@ -8,6 +8,7 @@ import { Button } from '../../../affect/button'
 import { Dialog } from '../../../affect/dialog'
 import { DropdownMenu } from '../../../affect/dropdown-menu'
 import { ConfirmDialog } from '../../ConfirmDialog'
+import { SwitchCallout } from '../../SwitchCallout'
 import { EmptyState } from '../../../affect/empty-state'
 import { ListTable, period } from '../../../affect/list-table'
 import { Select } from '../../../affect/select'
@@ -136,20 +137,7 @@ export function DesignerPage({ leftCollapsed, onExpandLeft }: { leftCollapsed: b
       </div>
       {creating && projectId && <NewFeatureDialog projectId={projectId} onClose={() => setCreating(false)} />}
       {editing && <NewFeatureDialog projectId={editing.projectId} feature={editing} onClose={() => setEditing(null)} />}
-      {toDelete && (
-        <ConfirmDialog
-          title={t('Delete feature "{name}"?', { name: toDelete.name })}
-          danger
-          confirmLabel={t('Delete')}
-          onClose={() => setToDelete(null)}
-          onConfirm={async () => {
-            await window.cm.designer.remove(toDelete.id)
-            setItems((x) => x?.filter((y) => y.id !== toDelete.id) ?? null)
-          }}
-        >
-          {t('Its board, artifact and the designer chat are deleted. A branch it was already built on stays.')}
-        </ConfirmDialog>
-      )}
+      {toDelete && <DeleteFeature f={toDelete} onClose={() => setToDelete(null)} onDeleted={() => setItems((x) => x?.filter((y) => y.id !== toDelete.id) ?? null)} />}
     </>
   )
 }
@@ -219,5 +207,31 @@ export function NewFeatureDialog({ projectId, onClose, feature }: { projectId: s
         {error && <div className="rounded-lg bg-bad/10 px-3 py-2 text-[12px] text-bad">{error}</div>}
       </div>
     </Dialog>
+  )
+}
+
+/** Deleting a feature: its branches stay unless the user turns them on here. */
+function DeleteFeature({ f, onClose, onDeleted }: { f: DesignFeature; onClose: () => void; onDeleted: () => void }) {
+  const [designerBranch, setDesignerBranch] = useState(false)
+  const [devBranch, setDevBranch] = useState(false)
+  return (
+    <ConfirmDialog
+      title={t('Delete feature "{name}"?', { name: f.name })}
+      danger
+      confirmLabel={t('Delete')}
+      onClose={onClose}
+      onConfirm={async () => {
+        await window.cm.designer.remove(f.id, { designerBranch, devBranch })
+        onDeleted()
+      }}
+    >
+      <div className="flex flex-col gap-2">
+        <p>{t('Its board and artifact are deleted.')}</p>
+        {f.workspaceId && (
+          <SwitchCallout title={t("Delete the designer's chat branch too")} checked={designerBranch} onChange={setDesignerBranch} />
+        )}
+        {f.devWorkspaceId && <SwitchCallout title={t('Delete the branch it was built on too')} checked={devBranch} onChange={setDevBranch} />}
+      </div>
+    </ConfirmDialog>
   )
 }

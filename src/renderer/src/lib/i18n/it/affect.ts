@@ -432,5 +432,8 @@ export default {
   "Edit feature": "Modifica feature",
   "Feature actions": "Azioni della feature",
   "Delete feature \"{name}\"?": "Eliminare la feature \"{name}\"?",
-  "Its board, artifact and the designer chat are deleted. A branch it was already built on stays.": "Vengono eliminati la lavagna, l'artefatto e la chat con il designer. Il branch su cui è già stata sviluppata resta."
+  "Its board, artifact and the designer chat are deleted. A branch it was already built on stays.": "Vengono eliminati la lavagna, l'artefatto e la chat con il designer. Il branch su cui è già stata sviluppata resta.",
+  "Its board and artifact are deleted.": "Vengono eliminati la lavagna e l'artefatto.",
+  "Delete the designer's chat branch too": "Elimina anche il branch della chat con il designer",
+  "Delete the branch it was built on too": "Elimina anche il branch su cui è stata sviluppata"
 }

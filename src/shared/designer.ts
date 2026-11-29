@@ -66,7 +66,8 @@ export type DesignerApi = {
   list(projectId?: string | null): Promise<DesignFeature[]>
   create(d: { projectId: string; name: string; emoji: string; kind: DesignKind; status: DesignStatus }): Promise<DesignFeature>
   update(id: string, patch: Partial<Pick<DesignFeature, 'name' | 'emoji' | 'kind' | 'status' | 'provider'>>): Promise<DesignFeature>
-  remove(id: string): Promise<void>
+  /** Its branches (the designer's chat, the one it was built on) are deleted only when asked */
+  remove(id: string, opts?: { designerBranch?: boolean; devBranch?: boolean }): Promise<void>
   board(id: string): Promise<DesignBoard>
   moveStack(stackId: string, x: number, y: number): Promise<void>
   updateShot(shotId: string, patch: { title?: string; description?: string }): Promise<void>

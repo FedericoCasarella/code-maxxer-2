@@ -117,10 +117,14 @@ export async function update(id: string, patch: Partial<Pick<DesignFeature, 'nam
   return feature(id)
 }
 
-export async function remove(id: string): Promise<void> {
-  // The designer's own chat goes with the feature; the branch it was built on stays (that's the work)
+/** Deletes the feature; its branches go only when the user says so (a kept designer chat shows in the sidebar from then on). */
+export async function remove(id: string, opts: { designerBranch?: boolean; devBranch?: boolean } = {}): Promise<void> {
   const f = await feature(id).catch(() => null)
-  if (f?.workspaceId) await wiring?.removeWorkspace(f.workspaceId).catch(() => {})
+  if (f?.workspaceId) {
+    if (opts.designerBranch) await wiring?.removeWorkspace(f.workspaceId).catch(() => {})
+    else if (await db.workspace(f.workspaceId)) wiring?.emit({ type: 'workspace', workspace: await db.setWorkspaceLook(f.workspaceId, { hidden: false }) })
+  }
+  if (f?.devWorkspaceId && opts.devBranch) await wiring?.removeWorkspace(f.devWorkspaceId).catch(() => {})
   await pool.query('delete from design_features where id=$1', [id])
   changed(id)
 }
