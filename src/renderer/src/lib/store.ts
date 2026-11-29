@@ -645,14 +645,13 @@ export const actions = {
   },
   /** Design mode: the list of features (null) or one feature's board */
   openDesigner(featureId: string | null) {
-    // The Work branch to come back to (the designer's own chats are hidden ones)
-    const cur = state.workspaces.find((w) => w.id === state.selectedWs)
-    if (cur && !cur.hidden) workWs = cur.id
+    // The Work branch to come back to: the one open when Design mode was entered (inside it, the designer's chats get selected)
+    if (state.view !== 'designer') workWs = state.selectedWs
     set({ view: 'designer', designFeature: featureId })
   },
   /** Back to Work mode: the branch that was open before Design mode */
   backToWork() {
-    const back = workWs && state.workspaces.some((w) => w.id === workWs && !w.hidden) ? workWs : null
+    const back = workWs && state.workspaces.some((w) => w.id === workWs) ? workWs : null
     if (back) void actions.selectWorkspace(back)
     else set({ view: 'chat', selectedWs: null })
   },

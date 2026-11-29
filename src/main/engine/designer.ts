@@ -42,6 +42,8 @@ create table if not exists design_links (
   from_stack text not null references design_stacks(id) on delete cascade, to_stack text not null references design_stacks(id) on delete cascade,
   label text not null default ''
 );
+-- Designer chats used to be kept out of the sidebar: they show like every branch now
+update workspaces set hidden=false where hidden;
 create table if not exists design_events (
   id text primary key, feature_id text not null references design_features(id) on delete cascade,
   kind text not null, title text not null, created_at timestamptz not null default now()
@@ -107,10 +109,8 @@ export async function create(d: { projectId: string; name: string; emoji: string
   await pool.query('insert into design_features(id, project_id, name, emoji, kind, status, provider) values($1,$2,$3,$4,$5,$6,$7)', [
     id, d.projectId, d.name.trim(), d.emoji, d.kind, d.status, provider
   ])
-  // The designer's chat: a branch of its own, out of the sidebar
+  // The designer's chat: a branch of its own, in the sidebar like any other
   const ws = await wiring.newWorkspace(d.projectId, `Design ${d.name.trim()}`)
-  const hidden = await db.setWorkspaceLook(ws.id, { hidden: true })
-  wiring.emit({ type: 'workspace', workspace: hidden })
   await pool.query('update design_features set workspace_id=$2 where id=$1', [id, ws.id])
   await event(id, 'created', 'Feature created')
   changed(id)
