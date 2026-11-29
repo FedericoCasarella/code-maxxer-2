@@ -43,6 +43,7 @@ create table if not exists design_links (
   label text not null default ''
 );
 alter table design_features add column if not exists branch_workspace_id text;
+alter table design_stacks add column if not exists note text not null default '';
 create table if not exists design_events (
   id text primary key, feature_id text not null references design_features(id) on delete cascade,
   kind text not null, title text not null, created_at timestamptz not null default now()
@@ -172,7 +173,7 @@ export async function board(id: string): Promise<DesignBoard> {
     pool.query('select * from design_links where feature_id=$1', [id])
   ])
   return {
-    stacks: s.rows.map((r) => ({ id: r.id, title: r.title, x: r.x, y: r.y, at: ms(r.created_at) })),
+    stacks: s.rows.map((r) => ({ id: r.id, title: r.title, note: r.note ?? '', x: r.x, y: r.y, at: ms(r.created_at) })),
     shots: sh.rows.map((r) => ({ id: r.id, stackId: r.stack_id, title: r.title, description: r.description, path: r.path, source: r.source, url: r.url, at: ms(r.created_at) })),
     links: l.rows.map((r) => ({ id: r.id, from: r.from_stack, to: r.to_stack, label: r.label }))
   }
@@ -253,6 +254,7 @@ export async function designerProtocol(wsId: string, worktree: string): Promise<
     'Only after all that, ask the user for a link. For each reference you keep, take a screenshot (mcp__cm2__browser_screenshot with save_to a .png under /tmp) ' +
     'and put it on the board with mcp__cm2__design_board_add (path, title, a description of what to take from it, stack "References", source "reference", url). ' +
     `(4) PREVIEWS: 2–3 screenshots of the feature. ${gen} Put them in stacks named after the screen or the step (e.g. "Empty state", "Editing"); when a later iteration follows from an earlier pile, connect them with mcp__cm2__design_link. ` +
+    'Every pile gets a note, like a designer writing on a real board: one short sentence on what it shows or why it matters, in the user\'s language (mcp__cm2__design_stack_note); update it when the pile changes. ' +
     '(5) ARTIFACT: write the feature up with mcp__cm2__design_artifact: a summary and sections (Goal, User flow, Screens, States and edge cases, Security, Design system, Out of scope) and the ids of the shots that define it. ' +
     'Work mode builds the feature from this artifact alone, so make it complete and precise. Update it whenever the user asks for changes. ' +
     'Answer the user in their language, short.'
@@ -360,6 +362,14 @@ export const designerActions = {
     await event(f.id, 'generated', 'Previews generated')
     changed(f.id)
     return { text: `Generated and on the board: ${ids.join(', ')}` }
+  },
+  async design_stack_note(wsId: string, a: any) {
+    const f = await featureOfWorkspace(wsId)
+    if (!f) return { text: 'This chat is not a Design mode feature', error: true }
+    const stack = await stackNamed(f.id, String(a.stack))
+    await pool.query('update design_stacks set note=$2 where id=$1', [stack, String(a.note ?? '').slice(0, 240)])
+    changed(f.id)
+    return { text: 'Note written on the pile' }
   },
   async design_link(wsId: string, a: any) {
     const f = await featureOfWorkspace(wsId)

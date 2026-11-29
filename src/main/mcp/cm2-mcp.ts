@@ -170,7 +170,7 @@ async function app(action: string, args: unknown): Promise<string> {
   const r = await res.json()
   return r.text
 }
-const APP_ACTIONS = new Set(['recon', 'security_status', 'security_scan', 'security_update', 'env_info', 'env_exec', 'env_files', 'env_upload', 'automation_list', 'automation_save', 'automation_run', 'automation_pause', 'deploy_start', 'deploy_status', 'deploy_progress', 'project_link', 'terminal_run', 'terminal_read', 'branch_watch', 'db_list', 'db_schema', 'db_query', 'design_board_add', 'design_generate', 'design_link', 'design_artifact'])
+const APP_ACTIONS = new Set(['recon', 'security_status', 'security_scan', 'security_update', 'env_info', 'env_exec', 'env_files', 'env_upload', 'automation_list', 'automation_save', 'automation_run', 'automation_pause', 'deploy_start', 'deploy_status', 'deploy_progress', 'project_link', 'terminal_run', 'terminal_read', 'branch_watch', 'db_list', 'db_schema', 'db_query', 'design_board_add', 'design_generate', 'design_link', 'design_artifact', 'design_stack_note'])
 
 async function browser(action: string, args: unknown): Promise<{ text: string; image?: string; error?: boolean }> {
   const url = process.env.CM2_BRIDGE_URL
@@ -605,6 +605,11 @@ const TOOLS = [
       properties: { prompt: { type: 'string' }, count: { type: 'number' }, stack: { type: 'string' } },
       required: ['prompt']
     }
+  },
+  {
+    name: 'design_stack_note',
+    description: 'Design mode only: write the note on a pile of the board, like on a real whiteboard: one short sentence on what the pile shows or why it matters, in the user\'s language. It replaces the previous note.',
+    inputSchema: { type: 'object', properties: { stack: { type: 'string' }, note: { type: 'string' } }, required: ['stack', 'note'] }
   },
   {
     name: 'design_link',

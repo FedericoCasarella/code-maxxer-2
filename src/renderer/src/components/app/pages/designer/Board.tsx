@@ -239,10 +239,10 @@ function Pile({
   }
   return (
     <div data-stack className="absolute select-none" style={{ left: stack.x, top: stack.y }} onPointerDown={(e) => e.stopPropagation()}>
+      {/* Title and the designer's handwritten note: zoomed out they keep their size on screen, growing upward from the pile */}
+      <div className="mb-2 w-max" style={{ transform: `scale(${Math.max(1, 1 / zoom)})`, transformOrigin: '0 100%' }}>
       <div
-        // Zoomed out, the title keeps its size on screen (it grows upward from the pile), so it stays readable
-        style={{ transform: `scale(${Math.max(1, 1 / zoom)})`, transformOrigin: '0 100%' }}
-        className="mb-2 flex h-[26px] w-max cursor-grab items-center gap-2 px-1 text-[13px] active:cursor-grabbing"
+        className="flex h-[26px] w-max cursor-grab items-center gap-2 px-1 text-[13px] active:cursor-grabbing"
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}
@@ -262,6 +262,15 @@ function Pile({
             <ChevronDown size={14} className={cn('transition-transform duration-300', !spread && '-rotate-90')} />
           </button>
         )}
+      </div>
+      {stack.note && (
+        <p
+          className="max-w-[300px] px-1 pb-0.5 text-[17px] leading-[1.25] text-[#e9c46a]/85"
+          style={{ fontFamily: '"Bradley Hand", "Noteworthy", "Segoe Print", "Comic Sans MS", cursive', transform: 'rotate(-1deg)', transformOrigin: '0 0' }}
+        >
+          {stack.note}
+        </p>
+      )}
       </div>
       {/* One set of cards for both states, so opening and closing glide each card between the pile and its place in the row:
           closed – stacked, newest on top (a fan with a soft glow on hover); open – side by side, with titles */}
