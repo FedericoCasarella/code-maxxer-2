@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { execFile } from 'node:child_process'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, extname, isAbsolute, join } from 'node:path'
 import type { EngineEvent, SendOptions, Workspace } from '@shared/types'
@@ -8,6 +9,7 @@ import { db, pool } from '../db'
 import { decrypt, encrypt } from '../recon/secrets'
 import { readManifest } from './design'
 import { listModels } from './models'
+import { bin, shellEnv } from './bins'
 
 /*
  * Design mode: a feature is designed with an agent on a board of screenshots (references found online, previews from an
@@ -54,7 +56,7 @@ export const setDesignerWiring = (w: Wiring) => void (wiring = w)
 const changed = (featureId: string) => wiring?.emit({ type: 'designer', featureId })
 
 const IMAGE_KEY = 'designer:imagegen'
-type Stored = { higgsfield?: { url?: string; token?: string }; gpt?: { key?: string; model?: string } }
+type Stored = { higgsfield?: { url?: string; token?: string }; gpt?: { via?: 'cli' | 'api'; key?: string; model?: string } }
 const FUCHSIA = '#d946ef'
 const home = (featureId: string) => join(homedir(), '.code-maxxer-2', 'design', featureId)
 const ms = (d: Date | string) => new Date(d).getTime()
@@ -148,18 +150,21 @@ export async function timeline(id: string): Promise<DesignEvent[]> {
 export async function imageGen(): Promise<ImageGenState> {
   const s = (await db.getSetting<Stored>(IMAGE_KEY)) ?? {}
   const url = s.higgsfield?.url ?? ''
+  const via = s.gpt?.via ?? 'cli'
+  // The Codex CLI, signed in: it generates images with the user's ChatGPT plan
+  const cli = existsSync(join(homedir(), '.codex', 'auth.json')) && existsSync(bin('codex'))
   return {
     higgsfield: { url, hasToken: !!s.higgsfield?.token, ready: !!url },
-    gpt: { hasKey: !!s.gpt?.key, model: s.gpt?.model || 'gpt-image-1', ready: !!s.gpt?.key }
+    gpt: { via, hasKey: !!s.gpt?.key, cli, model: s.gpt?.model || 'gpt-image-1', ready: via === 'cli' ? cli : !!s.gpt?.key }
   }
 }
 
-export async function saveImageGen(p: { higgsfield?: { url?: string; token?: string }; gpt?: { key?: string; model?: string } }): Promise<ImageGenState> {
+export async function saveImageGen(p: { higgsfield?: { url?: string; token?: string }; gpt?: { via?: 'cli' | 'api'; key?: string; model?: string } }): Promise<ImageGenState> {
   const s = (await db.getSetting<Stored>(IMAGE_KEY)) ?? {}
   const keep = (next: string | undefined, prev: string | undefined) => (next === undefined ? prev : next === '' ? undefined : encrypt(next))
   const out: Stored = {
     higgsfield: { url: p.higgsfield?.url ?? s.higgsfield?.url, token: keep(p.higgsfield?.token, s.higgsfield?.token) },
-    gpt: { key: keep(p.gpt?.key, s.gpt?.key), model: p.gpt?.model ?? s.gpt?.model }
+    gpt: { via: p.gpt?.via ?? s.gpt?.via, key: keep(p.gpt?.key, s.gpt?.key), model: p.gpt?.model ?? s.gpt?.model }
   }
   await db.setSetting(IMAGE_KEY, out)
   return imageGen()
@@ -238,9 +243,34 @@ async function stackNamed(featureId: string, title: string): Promise<string> {
   return id
 }
 
-/** GPT image generation (OpenAI Images API) for the designer's previews. */
+/**
+ * GPT image generation through the Codex CLI (the user's ChatGPT sign-in, its image_generation tool): it runs in an
+ * empty folder and saves the images there.
+ */
+async function generateCodex(f: DesignFeature, prompt: string, count: number, stack: string, worktree: string): Promise<string[]> {
+  const dir = join(home(f.id), `codex-${Date.now()}`)
+  mkdirSync(dir, { recursive: true })
+  const n = Math.min(3, Math.max(1, count))
+  await new Promise<void>((done, fail) =>
+    execFile(
+      bin('codex'),
+      ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-C', dir,
+        `Generate ${n} image${n > 1 ? 's' : ''} with your image generation tool, landscape 16:10, from this brief:\n\n${prompt}\n\nSave each one in the current folder as a PNG (preview-1.png, preview-2.png, …). Reply only with the file names.`],
+      { env: shellEnv(), timeout: 10 * 60_000, maxBuffer: 8 * 1024 * 1024 },
+      (err, _out, errOut) => (err ? fail(new Error(String(errOut || err.message).trim().split('\n').pop())) : done())
+    )
+  )
+  const files = readdirSync(dir).filter((x) => /\.(png|jpe?g|webp)$/i.test(x)).sort()
+  if (!files.length) throw new Error('Codex did not save any image')
+  const ids: string[] = []
+  for (const [i, x] of files.entries()) ids.push(await addShot(f, { path: join(dir, x), stack, source: 'generated', title: `${stack} ${i + 1}` }, worktree))
+  return ids
+}
+
+/** GPT image generation for the designer's previews: the Codex CLI, or the OpenAI Images API with a key. */
 async function generateGpt(f: DesignFeature, prompt: string, count: number, stack: string, worktree: string): Promise<string[]> {
   const s = (await db.getSetting<Stored>(IMAGE_KEY)) ?? {}
+  if ((s.gpt?.via ?? 'cli') === 'cli') return generateCodex(f, prompt, count, stack, worktree)
   const key = decrypt(s.gpt?.key)
   if (!key) throw new Error('GPT image generation is not set up (Settings → Image generation)')
   const res = await fetch('https://api.openai.com/v1/images/generations', {

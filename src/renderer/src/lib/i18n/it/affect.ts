@@ -425,5 +425,6 @@ export default {
   "Connect it in Settings → Image generation to start designing.": "Collegalo in Impostazioni → Generazione immagini per iniziare a progettare.",
   "Open settings": "Apri impostazioni",
   "No image generator connected": "Nessun generatore di immagini collegato",
-  "Connect one in Settings → Image generation to start designing.": "Collegane uno in Impostazioni → Generazione immagini per iniziare a progettare."
+  "Connect one in Settings → Image generation to start designing.": "Collegane uno in Impostazioni → Generazione immagini per iniziare a progettare.",
+  "Not found or not signed in: run codex login in a terminal.": "Non trovata o senza login: esegui codex login in un terminale."
 }

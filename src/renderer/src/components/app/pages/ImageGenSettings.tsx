@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { Save } from 'lucide-react'
 import type { ImageGenState } from '@shared/designer'
 import { t } from '@/lib/i18n'
-import { Badge } from '../../affect/badge'
 import { Button } from '../../affect/button'
+import { SegmentedControl } from '../../affect/segmented-control'
 import { Spinner } from '../../affect/spinner'
 import { TextField } from '../../affect/text-field'
 import { Group, Row } from './SettingsPage'
@@ -17,7 +17,7 @@ export function ImageGenSettings() {
   const [token, setToken] = useState('')
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [error, setError] = useState<string | null>(null)
   useEffect(
     () =>
       void window.cm.designer.imageGen().then((s) => {
@@ -30,28 +30,25 @@ export function ImageGenSettings() {
 
   const save = async (k: string, p: Parameters<typeof window.cm.designer.saveImageGen>[0]) => {
     setBusy(k)
-    setMsg(null)
+    setError(null)
     try {
       setSt(await window.cm.designer.saveImageGen(p))
       setToken('')
       setKey('')
-      setMsg({ ok: true, text: t('Saved') })
     } catch (e) {
-      setMsg({ ok: false, text: clean(e) })
+      setError(clean(e))
     } finally {
       setBusy(null)
     }
   }
-  const state = (ready: boolean) => <Badge tone={ready ? 'success' : 'neutral'} dot>{ready ? t('Connected') : t('Not connected')}</Badge>
 
   return (
     <>
-      <Group title="Higgsfield" hint={t("Design mode's designer agent generates previews through Higgsfield's MCP server.")}>
-        <Row label={t('State')}>{state(st.higgsfield.ready)}</Row>
+      <Group title="Higgsfield">
         <Row label={t('MCP server URL')}>
           <TextField size="sm" className="w-80" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" />
         </Row>
-        <Row label={t('Access token')} hint={st.higgsfield.hasToken ? t('Saved. Type a new one to replace it.') : t('Sent as Bearer to the MCP server, if it needs one.')}>
+        <Row label={t('Access token')}>
           <TextField size="sm" className="w-80" type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder={st.higgsfield.hasToken ? '••••••••' : ''} />
         </Row>
         <Row label="">
@@ -61,25 +58,47 @@ export function ImageGenSettings() {
         </Row>
       </Group>
 
-      <Group title="GPT" hint={t('OpenAI image generation, with your API key.')}>
-        <Row label={t('State')}>{state(st.gpt.ready)}</Row>
-        <Row label={t('API key')} hint={st.gpt.hasKey ? t('Saved. Type a new one to replace it.') : undefined}>
-          <TextField size="sm" className="w-80" type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={st.gpt.hasKey ? '••••••••' : 'sk-…'} />
+      <Group title="GPT">
+        <Row label={t('Connection')}>
+          <SegmentedControl
+            size="sm"
+            value={st.gpt.via}
+            onChange={(v) => void save('via', { gpt: { via: v as 'cli' | 'api' } })}
+            aria-label={t('Connection')}
+            options={[
+              { value: 'cli', label: 'Codex CLI' },
+              { value: 'api', label: t('API key') }
+            ]}
+          />
         </Row>
-        <Row label="">
-          <div className="flex gap-2">
-            {st.gpt.hasKey && (
-              <Button size="sm" variant="secondary" loading={busy === 'gpt-off'} onClick={() => void save('gpt-off', { gpt: { key: '' } })}>
-                {t('Remove')}
-              </Button>
-            )}
-            <Button size="sm" iconRight={<Save size={13} />} disabled={!key} loading={busy === 'gpt'} onClick={() => void save('gpt', { gpt: { key } })}>
-              {t('Save')}
-            </Button>
-          </div>
-        </Row>
+        {st.gpt.via === 'cli' ? (
+          // Only when it can't work: the CLI missing or signed out
+          !st.gpt.cli && (
+            <Row label="Codex CLI">
+              <span className="text-[12px] text-warn">{t('Not found or not signed in: run codex login in a terminal.')}</span>
+            </Row>
+          )
+        ) : (
+          <>
+            <Row label={t('API key')}>
+              <TextField size="sm" className="w-80" type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={st.gpt.hasKey ? '••••••••' : 'sk-…'} />
+            </Row>
+            <Row label="">
+              <div className="flex gap-2">
+                {st.gpt.hasKey && (
+                  <Button size="sm" variant="secondary" loading={busy === 'gpt-off'} onClick={() => void save('gpt-off', { gpt: { key: '' } })}>
+                    {t('Remove')}
+                  </Button>
+                )}
+                <Button size="sm" iconRight={<Save size={13} />} disabled={!key} loading={busy === 'gpt'} onClick={() => void save('gpt', { gpt: { key } })}>
+                  {t('Save')}
+                </Button>
+              </div>
+            </Row>
+          </>
+        )}
       </Group>
-      {msg && <p className={msg.ok ? 'text-[12px] text-ok' : 'text-[12px] text-bad'}>{msg.text}</p>}
+      {error && <p className="text-[12px] text-bad">{error}</p>}
     </>
   )
 }
