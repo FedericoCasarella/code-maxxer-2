@@ -240,7 +240,9 @@ function Pile({
   return (
     <div data-stack className="absolute select-none" style={{ left: stack.x, top: stack.y }} onPointerDown={(e) => e.stopPropagation()}>
       <div
-        className="mb-2 flex h-[26px] cursor-grab items-center gap-2 px-1 text-[13px] active:cursor-grabbing"
+        // Zoomed out, the title keeps its size on screen (it grows upward from the pile), so it stays readable
+        style={{ transform: `scale(${Math.max(1, 1 / zoom)})`, transformOrigin: '0 100%' }}
+        className="mb-2 flex h-[26px] w-max cursor-grab items-center gap-2 px-1 text-[13px] active:cursor-grabbing"
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}
