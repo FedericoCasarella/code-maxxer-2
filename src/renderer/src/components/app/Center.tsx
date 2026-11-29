@@ -210,7 +210,7 @@ export function Chat({ wsId, designer }: { wsId: string; designer?: DesignerComp
           {messages.length === 0 && designer ? (
             // Design mode: the question itself, where the chat will be
             <div className="grid h-full place-items-center px-6">
-              <h2 className="text-center text-[22px] font-semibold tracking-[-0.01em] text-ink">{designer.heading}</h2>
+              <h2 className="text-center text-[38px] font-semibold leading-[1.15] tracking-[-0.02em] text-ink">{designer.heading}</h2>
             </div>
           ) : messages.length === 0 ? (
             <div className="grid h-full place-items-center px-6">

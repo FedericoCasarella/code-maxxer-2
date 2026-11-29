@@ -241,7 +241,8 @@ export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | 
   // Design mode with no image provider: no prompt, only the way to connect one
   if (designer?.blocked)
     return (
-      <div className="w-full">
+      // cm-float: an opaque tray, the floor behind doesn't show through
+      <div className="cm-float w-full">
         <Card className="cm-in">
           <CardHeader icon={<TriangleAlert size={15} className="text-warn" />} title={designer.blocked.title} description={designer.blocked.text} />
           <CardFooter>
