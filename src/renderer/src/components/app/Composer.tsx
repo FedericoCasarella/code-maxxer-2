@@ -247,7 +247,7 @@ export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | 
           <CardHeader icon={<TriangleAlert size={15} className="text-warn" />} title={designer.blocked.title} description={designer.blocked.text} />
           <CardFooter>
             <span className="ms-auto flex">
-              <Button size="sm" variant="secondary" iconRight={<Settings size={13} />} onClick={designer.blocked.action.onClick}>
+              <Button size="sm" iconRight={<Settings size={13} />} onClick={designer.blocked.action.onClick}>
                 {designer.blocked.action.label}
               </Button>
             </span>
@@ -484,7 +484,7 @@ export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | 
         </button>
       )}
       {designer && (
-        <div className="mt-2 flex justify-end px-2">
+        <div className="cm-float mt-2 flex justify-end px-2">
           <ModeSelect value="design" />
         </div>
       )}
