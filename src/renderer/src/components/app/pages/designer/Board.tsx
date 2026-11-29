@@ -1,0 +1,321 @@
+import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
+import { Layers, Minus, Plus, Scan } from 'lucide-react'
+import type { DesignBoard, DesignShot, DesignStack } from '@shared/designer'
+import { cn } from '@/lib/utils'
+import { t } from '@/lib/i18n'
+import { ShotGallery } from '../../Shot'
+import { Marquee } from '../../Marquee'
+
+/* Card and pile geometry, in board units */
+const CARD_W = 280
+const CARD_H = 175
+const HEAD = 34
+const GAP = 14
+const PILE_W = CARD_W + 24
+const PILE_H = HEAD + CARD_H + 22
+
+/** Images on disk as data URLs, read once each. */
+const cache = new Map<string, string | null>()
+function useImage(path: string) {
+  const [src, setSrc] = useState<string | null>(cache.get(path) ?? null)
+  useEffect(() => {
+    if (cache.has(path)) return setSrc(cache.get(path) ?? null)
+    let on = true
+    void window.cm.imageData(path).then((d) => {
+      cache.set(path, d)
+      if (on) setSrc(d)
+    })
+    return () => {
+      on = false
+    }
+  }, [path])
+  return src
+}
+
+/**
+ * The feature's board: a dotted canvas you drag and zoom (Figma style). Screenshots sit in piles, like a stack of cards;
+ * a click spreads a pile out in a row, where each shot shows its title and description. Arrows join the piles that
+ * follow from one another.
+ */
+export function Board({ board, onMove }: { board: DesignBoard; onMove: (stackId: string, x: number, y: number) => void }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [view, setView] = useState({ x: 0, y: 0, z: 1 })
+  const [open, setOpen] = useState<Set<string>>(new Set())
+  const [pos, setPos] = useState<Record<string, { x: number; y: number }>>({})
+  const [big, setBig] = useState<{ shots: DesignShot[]; i: number } | null>(null)
+  const pan = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null)
+
+  // The board's own positions win until the next save comes back
+  const stacks = useMemo(() => board.stacks.map((s) => ({ ...s, ...pos[s.id] })), [board.stacks, pos])
+  const shotsOf = (id: string) => board.shots.filter((x) => x.stackId === id)
+  const sizeOf = (s: DesignStack) => {
+    const n = shotsOf(s.id).length
+    return open.has(s.id) && n > 1 ? { w: n * (CARD_W + GAP) - GAP + 24, h: HEAD + CARD_H + 70 } : { w: PILE_W, h: PILE_H }
+  }
+
+  // Wheel: pans; with ⌘/Ctrl (or a pinch) it zooms around the pointer
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    const on = (e: WheelEvent) => {
+      e.preventDefault()
+      if (e.ctrlKey || e.metaKey) {
+        const r = el.getBoundingClientRect()
+        const px = e.clientX - r.left
+        const py = e.clientY - r.top
+        setView((v) => {
+          const z = Math.min(2.5, Math.max(0.25, v.z * Math.exp(-e.deltaY * 0.01)))
+          return { z, x: px - ((px - v.x) * z) / v.z, y: py - ((py - v.y) * z) / v.z }
+        })
+      } else setView((v) => ({ ...v, x: v.x - e.deltaX, y: v.y - e.deltaY }))
+    }
+    el.addEventListener('wheel', on, { passive: false })
+    return () => el.removeEventListener('wheel', on)
+  }, [])
+
+  const zoomBy = (k: number) => {
+    const el = box.current
+    if (!el) return
+    const px = el.clientWidth / 2
+    const py = el.clientHeight / 2
+    setView((v) => {
+      const z = Math.min(2.5, Math.max(0.25, v.z * k))
+      return { z, x: px - ((px - v.x) * z) / v.z, y: py - ((py - v.y) * z) / v.z }
+    })
+  }
+  // Everything in sight
+  const fit = () => {
+    const el = box.current
+    if (!el || !stacks.length) return setView({ x: 0, y: 0, z: 1 })
+    const x0 = Math.min(...stacks.map((s) => s.x))
+    const y0 = Math.min(...stacks.map((s) => s.y))
+    const x1 = Math.max(...stacks.map((s) => s.x + sizeOf(s).w))
+    const y1 = Math.max(...stacks.map((s) => s.y + sizeOf(s).h))
+    const z = Math.min(1.2, Math.max(0.25, Math.min((el.clientWidth - 80) / (x1 - x0), (el.clientHeight - 80) / (y1 - y0))))
+    setView({ z, x: (el.clientWidth - (x1 - x0) * z) / 2 - x0 * z, y: (el.clientHeight - (y1 - y0) * z) / 2 - y0 * z })
+  }
+  const fitted = useRef(false)
+  useEffect(() => {
+    if (!fitted.current && stacks.length) {
+      fitted.current = true
+      fit()
+    }
+  }, [stacks.length])
+
+  const startPan = (e: RPointerEvent) => {
+    if ((e.target as HTMLElement).closest('[data-stack]')) return
+    pan.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y }
+    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+  }
+  const movePan = (e: RPointerEvent) => {
+    const p = pan.current
+    if (p) setView((v) => ({ ...v, x: p.vx + e.clientX - p.x, y: p.vy + e.clientY - p.y }))
+  }
+
+  return (
+    <div
+      ref={box}
+      className="relative h-full min-h-0 flex-1 cursor-grab overflow-hidden bg-bg active:cursor-grabbing"
+      style={{
+        backgroundImage: 'radial-gradient(circle, rgba(255,255,255,.13) 1px, transparent 1.2px)',
+        backgroundSize: `${22 * view.z}px ${22 * view.z}px`,
+        backgroundPosition: `${view.x}px ${view.y}px`
+      }}
+      onPointerDown={startPan}
+      onPointerMove={movePan}
+      onPointerUp={() => (pan.current = null)}
+    >
+      <div className="absolute left-0 top-0 origin-top-left" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})` }}>
+        {/* Arrows between piles: from the right side of one to the left side of the next */}
+        <svg className="pointer-events-none absolute left-0 top-0 overflow-visible" width={1} height={1}>
+          <defs>
+            <marker id="cm-board-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0L10 5L0 10z" fill="rgba(255,255,255,.45)" />
+            </marker>
+          </defs>
+          {board.links.map((l) => {
+            const a = stacks.find((s) => s.id === l.from)
+            const b = stacks.find((s) => s.id === l.to)
+            if (!a || !b) return null
+            const sa = sizeOf(a)
+            const sb = sizeOf(b)
+            const x1 = a.x + sa.w
+            const y1 = a.y + sa.h / 2
+            const x2 = b.x
+            const y2 = b.y + sb.h / 2
+            const dx = Math.max(60, Math.abs(x2 - x1) / 2)
+            return (
+              <g key={l.id}>
+                <path d={`M${x1} ${y1} C${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`} fill="none" stroke="rgba(255,255,255,.35)" strokeWidth={1.5} markerEnd="url(#cm-board-head)" />
+                {l.label && (
+                  <text x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 8} textAnchor="middle" fontSize={12} fill="rgba(255,255,255,.55)">
+                    {l.label}
+                  </text>
+                )}
+              </g>
+            )
+          })}
+        </svg>
+        {stacks.map((s) => (
+          <Pile
+            key={s.id}
+            stack={s}
+            shots={shotsOf(s.id)}
+            open={open.has(s.id)}
+            zoom={view.z}
+            onToggle={() => setOpen((o) => (o.has(s.id) ? new Set([...o].filter((x) => x !== s.id)) : new Set([...o, s.id])))}
+            onDrag={(x, y) => setPos((p) => ({ ...p, [s.id]: { x, y } }))}
+            onDrop={(x, y) => onMove(s.id, x, y)}
+            onOpenShot={(i) => setBig({ shots: shotsOf(s.id), i })}
+          />
+        ))}
+      </div>
+
+      {!board.stacks.length && (
+        <div className="pointer-events-none absolute inset-0 grid place-items-center">
+          <div className="flex flex-col items-center gap-2 text-center text-[13px] text-mute">
+            <Layers size={18} />
+            {t('References and previews from the designer show up here.')}
+          </div>
+        </div>
+      )}
+
+      <div className="absolute bottom-3 left-3 flex items-center gap-1 rounded-lg border border-line bg-raised p-1 text-dim shadow-lg" onPointerDown={(e) => e.stopPropagation()}>
+        <button aria-label={t('Zoom out')} className="grid size-7 place-items-center rounded-md hover:bg-white/[.06] hover:text-ink" onClick={() => zoomBy(1 / 1.2)}>
+          <Minus size={14} />
+        </button>
+        <span className="w-11 text-center text-[11.5px] tabular-nums">{Math.round(view.z * 100)}%</span>
+        <button aria-label={t('Zoom in')} className="grid size-7 place-items-center rounded-md hover:bg-white/[.06] hover:text-ink" onClick={() => zoomBy(1.2)}>
+          <Plus size={14} />
+        </button>
+        <button aria-label={t('Fit to screen')} title={t('Fit to screen')} className="grid size-7 place-items-center rounded-md hover:bg-white/[.06] hover:text-ink" onClick={fit}>
+          <Scan size={14} />
+        </button>
+      </div>
+
+      {big && <ShotGallery images={big.shots.map((x) => ({ src: cache.get(x.path) ?? '', title: x.title }))} start={big.i} onClose={() => setBig(null)} />}
+    </div>
+  )
+}
+
+/** One pile: its title (drag it to move the pile), the cards stacked, or spread out in a row when open. */
+function Pile({
+  stack, shots, open, zoom, onToggle, onDrag, onDrop, onOpenShot
+}: {
+  stack: DesignStack
+  shots: DesignShot[]
+  open: boolean
+  zoom: number
+  onToggle: () => void
+  onDrag: (x: number, y: number) => void
+  onDrop: (x: number, y: number) => void
+  onOpenShot: (i: number) => void
+}) {
+  const drag = useRef<{ x: number; y: number; sx: number; sy: number; moved: boolean } | null>(null)
+  const spread = open && shots.length > 1
+  const down = (e: RPointerEvent) => {
+    e.stopPropagation()
+    drag.current = { x: e.clientX, y: e.clientY, sx: stack.x, sy: stack.y, moved: false }
+    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+  }
+  const move = (e: RPointerEvent) => {
+    const d = drag.current
+    if (!d) return
+    const dx = (e.clientX - d.x) / zoom
+    const dy = (e.clientY - d.y) / zoom
+    if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true
+    if (d.moved) onDrag(d.sx + dx, d.sy + dy)
+  }
+  const up = (e: RPointerEvent) => {
+    const d = drag.current
+    drag.current = null
+    if (!d) return
+    if (d.moved) onDrop(d.sx + (e.clientX - d.x) / zoom, d.sy + (e.clientY - d.y) / zoom)
+    else onToggle()
+  }
+  return (
+    <div data-stack className="absolute select-none" style={{ left: stack.x, top: stack.y }} onPointerDown={(e) => e.stopPropagation()}>
+      <div
+        className="mb-2 flex h-[26px] cursor-grab items-center gap-2 px-1 text-[13px] active:cursor-grabbing"
+        onPointerDown={down}
+        onPointerMove={move}
+        onPointerUp={up}
+      >
+        <span className="font-medium text-ink">{stack.title}</span>
+        <span className="rounded-full bg-white/[.08] px-1.5 text-[11px] tabular-nums text-mute">{shots.length}</span>
+      </div>
+      {spread ? (
+        <div className="flex items-start" style={{ gap: GAP }}>
+          {shots.map((x, i) => (
+            <ShotCard key={x.id} shot={x} onOpen={() => onOpenShot(i)} withText />
+          ))}
+        </div>
+      ) : (
+        // Closed: the cards stacked, the newest on top, the ones below peeking out
+        <div className="relative cursor-pointer" style={{ width: PILE_W, height: CARD_H + 16 }} onClick={shots.length > 1 ? onToggle : () => onOpenShot(0)}>
+          {shots
+            .slice(-3)
+            .reverse()
+            .map((x, i, arr) => (
+              <div
+                key={x.id}
+                className="absolute left-0 top-0 transition-transform duration-300"
+                style={{ transform: `translate(${i * 8}px, ${i * 8}px) rotate(${i ? (i % 2 ? 1.5 : -1.5) : 0}deg)`, zIndex: arr.length - i }}
+              >
+                <ShotCard shot={x} />
+              </div>
+            ))}
+          {!shots.length && <div className="grid h-full place-items-center rounded-xl border border-dashed border-line-strong text-[12px] text-mute">{t('Empty')}</div>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** A screenshot as a card; spread out, with its title and description (editable). */
+function ShotCard({ shot, onOpen, withText }: { shot: DesignShot; onOpen?: () => void; withText?: boolean }) {
+  const src = useImage(shot.path)
+  const [title, setTitle] = useState(shot.title)
+  const [desc, setDesc] = useState(shot.description)
+  useEffect(() => (setTitle(shot.title), setDesc(shot.description)), [shot.title, shot.description])
+  const save = () => {
+    if (title !== shot.title || desc !== shot.description) void window.cm.designer.updateShot(shot.id, { title, description: desc })
+  }
+  return (
+    <div style={{ width: CARD_W }}>
+      <button
+        type="button"
+        onClick={onOpen}
+        className={cn('block overflow-hidden rounded-xl border border-line-strong bg-raised shadow-[0_8px_24px_rgba(0,0,0,.35)]', onOpen && 'hover:border-white/25')}
+        style={{ width: CARD_W, height: CARD_H }}
+      >
+        {src ? <img src={src} alt={shot.title} className="size-full object-cover object-top" draggable={false} /> : <div className="size-full animate-pulse bg-white/[.04]" />}
+      </button>
+      {withText && (
+        <div className="mt-2 flex flex-col gap-0.5" onPointerDown={(e) => e.stopPropagation()}>
+          <input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            onBlur={save}
+            aria-label={t('Title')}
+            className="w-full rounded bg-transparent px-1 text-[13px] font-medium text-ink outline-none focus:bg-white/[.05]"
+          />
+          <textarea
+            value={desc}
+            onChange={(e) => setDesc(e.target.value)}
+            onBlur={save}
+            rows={2}
+            aria-label={t('Description')}
+            placeholder={t('Description')}
+            className="w-full resize-none rounded bg-transparent px-1 text-[12px] leading-[1.45] text-dim outline-none focus:bg-white/[.05]"
+          />
+          {shot.url && (
+            <a href={shot.url} target="_blank" rel="noreferrer" className="shot-link block px-1 text-[11px] text-mute hover:text-ink">
+              <Marquee delay={300} hoverTarget=".shot-link">{shot.url}</Marquee>
+            </a>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

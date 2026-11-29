@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import Markdown from 'react-markdown'
+import Markdown, { defaultUrlTransform } from 'react-markdown'
 import { AnswersCard, parseAnswers } from './AnswersCard'
 import remarkGfm from 'remark-gfm'
 import { ArrowRight, CircleAlert, BadgeCheck, Signpost, ExternalLink, KeyRound, RotateCw, BookOpen, Brain, Clock, CornerDownRight, GitCommitHorizontal, GitFork, Repeat2, ChevronDown, ChevronRight, Lightbulb, PenLine, FileCode2, FilePlus2, FileText, Globe, Image as ImageIcon, ListChecks, Search, SquareTerminal, TriangleAlert, Zap } from 'lucide-react'
@@ -67,6 +67,9 @@ export function SentAttachments({ list, className }: { list: Attachment[]; class
   )
 }
 
+/** Links to a Design mode feature (cm2://design/<id>) survive Markdown's URL filter; App opens them. */
+const keepDesignLinks = (u: string) => (u.startsWith('cm2://design/') ? u : defaultUrlTransform(u))
+
 export const MessageView = memo(function MessageView({ m }: { m: Message }) {
   const models = useStore((s) => s.models)
   const answers = m.role === 'user' ? parseAnswers(m.text) : null
@@ -89,7 +92,7 @@ export const MessageView = memo(function MessageView({ m }: { m: Message }) {
       <div className="max-w-[592px]">
         <ClampedTray icon={<PenLine size={16} />} label={t('Rewritten by {model}', { model: modelLabel(m.rewrittenBy, models) })} color="#c4b5fd">
           <div className="prose-chat text-[13px] [&_p]:my-1">
-            <Markdown remarkPlugins={[remarkGfm]}>{m.text}</Markdown>
+            <Markdown remarkPlugins={[remarkGfm]} urlTransform={keepDesignLinks}>{m.text}</Markdown>
           </div>
         </ClampedTray>
       </div>
@@ -213,7 +216,7 @@ function BlockView({ b }: { b: Block }) {
       if (!text) return null
       return (
         <div className="prose-chat cm-in">
-          <Markdown remarkPlugins={[remarkGfm]}>{text}</Markdown>
+          <Markdown remarkPlugins={[remarkGfm]} urlTransform={keepDesignLinks}>{text}</Markdown>
         </div>
       )
     }

@@ -4,7 +4,7 @@ import { EmptyState } from '../affect/empty-state'
 import { Spinner } from '../affect/spinner'
 import { ChatIndex } from './ChatIndex'
 import { actions, getState, useStore } from '@/lib/store'
-import { Composer } from './Composer'
+import { Composer, type DesignerComposer } from './Composer'
 import { PaneToggle } from './PaneToggle'
 import { PageHeader } from './PageHeader'
 import { MessageView } from './Message'
@@ -14,6 +14,7 @@ import { NewWorkspaceDialog } from './NewWorkspaceDialog'
 import { EditorPanes, EditorTabs } from './editor/EditorTabs'
 import { BranchTabs } from './BranchTabs'
 import { t } from '@/lib/i18n'
+import { cn } from '@/lib/utils'
 import { PushBlock } from './PushBlock'
 import type { PushRequest } from '@shared/types'
 
@@ -111,7 +112,8 @@ function Shortcut({ keys, label }: { keys: string[]; label: string }) {
   )
 }
 
-function Chat({ wsId }: { wsId: string }) {
+/** A branch's chat with its prompt; Design mode reuses it for the designer agent (its own prompt heading and controls). */
+export function Chat({ wsId, designer }: { wsId: string; designer?: DesignerComposer }) {
   const messages = useStore((s) => s.messages[wsId]) ?? EMPTY
   const pushes = useStore((s) => s.pushes[wsId]) ?? EMPTY_PUSHES
   const page = useStore((s) => s.pages[wsId])
@@ -215,7 +217,7 @@ function Chat({ wsId }: { wsId: string }) {
               />
             </div>
           ) : (
-            <div ref={content} className="mx-auto flex max-w-[760px] flex-col gap-6 pb-8 pl-6 pr-10 pt-6">
+            <div ref={content} className={cn('mx-auto flex max-w-[760px] flex-col gap-6 pb-8 pt-6', designer ? 'px-4' : 'pl-6 pr-10')}>
               {page?.hasOlder && (
                 <div className="flex justify-center py-2 text-[12px] text-mute">{page.loading ? <Spinner size={13} /> : t('Scroll up for earlier messages')}</div>
               )}
@@ -246,8 +248,8 @@ function Chat({ wsId }: { wsId: string }) {
           </button>
         )}
       </div>
-      <div className="mx-auto w-full max-w-[760px] px-6 pb-4">
-        <Composer key={ws?.id ?? 'none'} ws={ws} autoFocus />
+      <div className={designer ? 'w-full px-3 pb-3' : 'mx-auto w-full max-w-[760px] px-6 pb-4'}>
+        <Composer key={ws?.id ?? 'none'} ws={ws} autoFocus designer={designer} />
       </div>
     </>
   )

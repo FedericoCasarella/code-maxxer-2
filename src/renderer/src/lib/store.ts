@@ -15,8 +15,8 @@ export type FilesState = {
   version: number
 }
 
-export type View = 'chat' | 'issues' | 'pipelines' | 'agents' | 'brain' | 'settings' | 'recon' | 'design' | 'security' | 'review' | 'automations' | 'docs' | 'database'
-export type SettingsSection = 'general' | 'providers' | 'agents' | 'skills' | 'mcp' | 'github' | 'exchange' | 'license' | 'about' | `project:${string}`
+export type View = 'chat' | 'issues' | 'pipelines' | 'agents' | 'brain' | 'settings' | 'recon' | 'design' | 'security' | 'review' | 'automations' | 'docs' | 'database' | 'designer'
+export type SettingsSection = 'general' | 'providers' | 'agents' | 'skills' | 'imagegen' | 'mcp' | 'github' | 'exchange' | 'license' | 'about' | `project:${string}`
 /** Tabs of the right drawer; more icons will join. */
 export type RightTab = 'jobs' | 'changes' | 'files' | 'scm' | 'plans' | 'learning' | 'report' | 'schedule' | 'browser' | 'terminal'
 
@@ -38,6 +38,8 @@ export type Editors = { tabs: EditorTab[]; active: string | null }
 
 type State = {
   view: View
+  /** Design mode: the feature open on its board (null: the list) */
+  designFeature: string | null
   agents: Agent[]
   folders: ProjectFolder[]
   spaces: Space[]
@@ -98,6 +100,7 @@ type State = {
 
 let state: State = {
   view: 'chat',
+  designFeature: null,
   agents: [],
   folders: [],
   spaces: [],
@@ -637,15 +640,20 @@ export const actions = {
   setView(view: View) {
     set({ view })
   },
+  /** Design mode: the list of features (null) or one feature's board */
+  openDesigner(featureId: string | null) {
+    set({ view: 'designer', designFeature: featureId })
+  },
   async reloadPipelines() {
     set({ pipelines: await window.cm.listPipelines() })
   },
   async reloadAgents() {
     set({ agents: await window.cm.listAgents() })
   },
-  async selectWorkspace(id: string) {
+  /** stay: load the branch's chat without leaving the page (Design mode's designer chat) */
+  async selectWorkspace(id: string, stay?: boolean) {
     const ws = state.workspaces.find((w) => w.id === id)
-    set({ selectedWs: id, view: 'chat', selectedProject: ws?.projectId ?? state.selectedProject })
+    set({ selectedWs: id, ...(stay ? {} : { view: 'chat' as View }), selectedProject: ws?.projectId ?? state.selectedProject })
     if (!loaded.has(id)) {
       loaded.add(id)
       const [page, runs, index] = await Promise.all([

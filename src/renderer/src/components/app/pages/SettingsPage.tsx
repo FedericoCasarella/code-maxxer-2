@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { ArrowLeft, Bot, Send, Check, Copy, Cpu, Eye, EyeOff, Info, KeyRound, Plug, RefreshCw, Search, SlidersHorizontal, X, Zap } from 'lucide-react'
+import { ArrowLeft, Bot, Send, Check, Copy, Cpu, Eye, EyeOff, Info, KeyRound, Plug, RefreshCw, Search, SlidersHorizontal, X, Zap, Image as ImageIcon } from 'lucide-react'
 import type { McpInfo, Provider } from '@shared/types'
 import { actions, useStore, type SettingsSection } from '@/lib/store'
 import { cn, timeAgo } from '@/lib/utils'
@@ -14,6 +14,7 @@ import { ModelSelect } from '../ModelSelect'
 import { SkillsSettings } from './SkillsSettings'
 import { AgentsPage } from './AgentsPage'
 import { ExchangeSettings } from './ExchangeSettings'
+import { ImageGenSettings } from './ImageGenSettings'
 import { ProjectSettings } from './ProjectSettings'
 import { ProjectAvatar } from '../Sidebar'
 import { Marquee } from '../Marquee'
@@ -32,6 +33,7 @@ const NAV: { group: string; items: { id: SettingsSection; label: string; icon: R
   {
     group: 'Connections',
     items: [
+      { id: 'imagegen', label: 'Image generation', icon: <ImageIcon size={15} />, keywords: 'image generation higgsfield gpt openai design mode previews' },
       { id: 'mcp', label: 'MCP server', icon: <Plug size={15} />, keywords: 'mcp hermes external agents token auth http' },
       { id: 'github', label: 'GitHub', icon: <Github size={14} />, keywords: 'github gh issues board project scope' },
       { id: 'exchange', label: 'Exchange', icon: <Send size={15} />, keywords: 'telegram bot phone notifications questions decisions chat exchange' }
@@ -128,6 +130,7 @@ export function SettingsPage(_: { leftCollapsed: boolean; onExpandLeft: () => vo
             <div className="mx-auto max-w-[720px] px-6 py-6">
               {section === 'general' && <General />}
               {section === 'providers' && <Providers />}
+              {section === 'imagegen' && <ImageGenSettings />}
               {section === 'mcp' && <Mcp />}
               {section === 'github' && <GithubSection />}
               {section === 'exchange' && <ExchangeSettings />}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Marquee } from './Marquee'
 import { autoformat, backspaceInList, enterInList, indentInList, toMarkdown } from '@/lib/listEditing'
 import { ArrowUp, BrainCircuit, CalendarClock, ChevronDown, Clock, Ellipsis, Folder, Gauge, GitBranch, Mic, Plus, Shield, ShieldCheck, Square, Sunrise, Workflow, Zap } from 'lucide-react'
@@ -8,6 +8,7 @@ import type { Attachment, ExecMode, SendOptions, Workspace } from '@shared/types
 import { actions, useStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { DropdownMenu, type DropdownMenuItem } from '../affect/dropdown-menu'
+import { SegmentedControl } from '../affect/segmented-control'
 import { IconButton } from '../affect/icon-button'
 import { BranchPicker } from './BranchPicker'
 import { ChatModelPicker, ModelSelect, providerOf } from './ModelSelect'
@@ -31,7 +32,7 @@ const EFFORTS = [
   { id: 'high', label: 'High' }
 ] as const
 
-type Prefs = { model: string; effort: SendOptions['effort']; mode: ExecMode; fullAccess: boolean }
+type Prefs = { model: string; effort: SendOptions['effort']; mode: ExecMode; fullAccess: boolean; planFirst?: boolean }
 const PREFS_KEY = 'cm2.composer'
 export function loadPrefs(): Prefs {
   const defaults: Prefs = { model: MODELS[0].id, effort: 'medium', mode: { kind: 'direct' }, fullAccess: true }
@@ -65,7 +66,10 @@ function readDraft(wsId: string | undefined): Draft {
   }
 }
 
-export function Composer({ ws, autoFocus, onSent }: { ws: Workspace | null; autoFocus?: boolean; onSent?: (wsId: string) => void }) {
+/** Design mode's chat: the same prompt with a heading, its own controls (the image provider) and a block when it can't run. */
+export type DesignerComposer = { heading: string; controls: ReactNode; blocked?: string | null }
+
+export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | null; autoFocus?: boolean; onSent?: (wsId: string) => void; designer?: DesignerComposer }) {
   const pipelines = useStore((s) => s.pipelines)
   const project = useStore((s) => s.projects.find((p) => p.id === ws?.projectId))
   const projects = useStore((s) => s.projects)
@@ -181,13 +185,15 @@ export function Composer({ ws, autoFocus, onSent }: { ws: Workspace | null; auto
     setText('')
   }
 
-  const canSend = !!ws && (!!text.trim() || att.attachments.length > 0 || picks.length > 0) && att.ready && !dict.active
+  const canSend = !!ws && (!!text.trim() || att.attachments.length > 0 || picks.length > 0) && att.ready && !dict.active && !designer?.blocked
   const submit = () => {
     if (!ws || !canSend) return
     const body =
       (text.trim() || (picks.length && !att.attachments.length ? 'Look at these elements.' : att.attachments.length === 1 ? 'See the attached file.' : 'See the attached files.')) + picksText(picks)
     // While the agent works this lands in the queue (shown above the prompt).
-    void window.cm.send({ workspaceId: ws.id, text: toMarkdown(body), ...prefs, ...(att.attachments.length ? { attachments: att.attachments } : {}) })
+    // The designer agent always acts directly, never plans first
+    const how = designer ? { ...prefs, mode: { kind: 'direct' as const }, planFirst: false } : prefs
+    void window.cm.send({ workspaceId: ws.id, text: toMarkdown(body), ...how, ...(att.attachments.length ? { attachments: att.attachments } : {}) })
     window.dispatchEvent(new CustomEvent('cm-sent', { detail: ws.id }))
     setText('')
     att.clear()
@@ -230,6 +236,7 @@ export function Composer({ ws, autoFocus, onSent }: { ws: Workspace | null; auto
 
   return (
     <div className="w-full">
+      {designer && <div className="mb-2.5 px-1 text-[15px] font-medium text-ink">{designer.heading}</div>}
       {ws && <QueuePanel wsId={ws.id} />}
       <div
         onDragOver={(e) => {
@@ -368,12 +375,12 @@ export function Composer({ ws, autoFocus, onSent }: { ws: Workspace | null; auto
                 width={240}
                 items={[
                   { label: prefs.fullAccess ? t('Full access') : t('Accept edits'), icon: prefs.fullAccess ? <Shield size={14} /> : <ShieldCheck size={14} />, submenu: accessItems },
-                  { label: pipeline ? pipeline.name : prefs.mode.kind === 'sentient' ? t('Sentient') : t('Direct'), icon: pipeline ? <Workflow size={14} /> : prefs.mode.kind === 'sentient' ? <BrainCircuit size={14} /> : <Zap size={14} />, submenu: modeItems },
+                  ...(designer ? [] : [{ label: pipeline ? pipeline.name : prefs.mode.kind === 'sentient' ? t('Sentient') : t('Direct'), icon: pipeline ? <Workflow size={14} /> : prefs.mode.kind === 'sentient' ? <BrainCircuit size={14} /> : <Zap size={14} />, submenu: modeItems }]),
                   ...(providerOf(prefs.model) !== 'opencode' ? [{ label: t('Effort · {level}', { level: t(effort.label) }), icon: <Gauge size={14} />, submenu: effortItems }] : [])
                 ]}
                 trigger={({ triggerProps }) => <IconButton {...triggerProps} label={t('More options')} size="sm" icon={<Ellipsis size={16} />} />}
               />
-            ) : (
+            ) : designer ? null : (
               // The code-maxxer twist: act directly, or hand the request to a pipeline the agent executes.
               <DropdownMenu
                 side="top"
@@ -397,6 +404,7 @@ export function Composer({ ws, autoFocus, onSent }: { ws: Workspace | null; auto
               />
             )}
 
+            {designer?.controls}
             <ChatModelPicker value={prefs.model} onChange={pickModel} />
             {/* OpenCode models carry their own variant; effort applies to Claude and Codex. */}
             {!narrow && providerOf(prefs.model) !== 'opencode' && (
@@ -446,12 +454,13 @@ export function Composer({ ws, autoFocus, onSent }: { ws: Workspace | null; auto
         </div>
       </div>
 
+      {designer?.blocked && <div className="cm-in mt-2 rounded-lg bg-warn/10 px-3 py-2 text-[12px] text-warn">{designer.blocked}</div>}
       {dict.error && (
         <button onClick={dict.dismissError} className="cm-in mt-2 block px-2 text-left text-[11.5px] text-bad">
           {dict.error}
         </button>
       )}
-      {ws && (
+      {ws && !designer && (
         <div className="mt-2 flex items-center gap-3 px-2 text-[11.5px] text-mute">
           <span className="flex min-w-0 max-w-[40%] items-center gap-1.5">
             <Folder size={12} className="shrink-0" />
@@ -471,6 +480,18 @@ export function Composer({ ws, autoFocus, onSent }: { ws: Workspace | null; auto
             </span>
           ))}
           <div className="flex-1" />
+          {/* Plan (the agent proposes a plan first), Design (Design mode), Work (acts right away) */}
+          <SegmentedControl
+            size="sm"
+            value={prefs.planFirst ? 'plan' : 'work'}
+            onChange={(v) => (v === 'design' ? actions.openDesigner(null) : setPrefs({ planFirst: v === 'plan' }))}
+            aria-label={t('Mode')}
+            options={[
+              { value: 'plan', label: t('Plan') },
+              { value: 'design', label: t('Design') },
+              { value: 'work', label: t('Work') }
+            ]}
+          />
           {scheduledHere > 0 && (
             <button
               onClick={() => actions.showRight('schedule')}

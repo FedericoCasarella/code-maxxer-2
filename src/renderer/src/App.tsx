@@ -23,6 +23,8 @@ import { DesignPage } from './components/app/pages/DesignPage'
 import { SecurityPage } from './components/app/pages/SecurityPage'
 import { DocsPage } from './components/app/pages/DocsPage'
 import { AutomationsPage } from './components/app/pages/AutomationsPage'
+import { DesignerPage } from './components/app/pages/designer/DesignerPage'
+import { DesignFeaturePage } from './components/app/pages/designer/DesignFeaturePage'
 import { Toaster } from './components/affect/toaster'
 import { CodeReviewPage } from './components/app/pages/CodeReviewPage'
 import { DatabasePage } from './components/app/pages/DatabasePage'
@@ -37,6 +39,18 @@ export function App() {
   // A new interface language redraws everything below (the app's state lives in the store, so nothing is lost).
   const lang = useUiLang()
   const view = useStore((s) => s.view)
+  const designFeature = useStore((s) => s.designFeature)
+  // A link to a Design mode feature (the prompt "Develop feature" writes): opens its board
+  useEffect(() => {
+    const on = (e: MouseEvent) => {
+      const a = (e.target as HTMLElement).closest?.('a[href^="cm2://design/"]') as HTMLAnchorElement | null
+      if (!a) return
+      e.preventDefault()
+      actions.openDesigner(a.getAttribute('href')!.slice('cm2://design/'.length))
+    }
+    document.addEventListener('click', on, true)
+    return () => document.removeEventListener('click', on, true)
+  }, [])
   const left = usePane('left', { initial: 264, min: 200, max: 440 })
   // The right drawer can grow as long as the chat keeps 440px: on a wide screen that's a lot of room.
   const right = usePane('right', { initial: 280, min: 200, max: () => window.innerWidth - (left.collapsed ? 0 : left.width) - 440 })
@@ -120,6 +134,20 @@ export function App() {
 
   if (!dbOk) return <DbDown />
   if (!ready) return <div className="h-full bg-bg" />
+  // Design mode, one feature: full window, no app sidebar (the board and the designer's sidebar)
+  if (view === 'designer' && designFeature)
+    return (
+      <div key={lang} className="flex h-full flex-col bg-bg">
+        <ErrorBoundary where="designer" resetKey={designFeature}>
+          <DesignFeaturePage id={designFeature} />
+        </ErrorBoundary>
+        <BottomBar />
+        <LicenseDialog />
+        <UpdatePopup />
+        <QuitDialog />
+        <Toaster position="bottom-right" />
+      </div>
+    )
   if (view === 'settings')
     return (
       <div key={lang} className="flex h-full flex-col bg-bg">
@@ -167,6 +195,8 @@ export function App() {
               <SecurityPage leftCollapsed={left.collapsed} onExpandLeft={() => left.setCollapsed(false)} />
             ) : view === 'automations' ? (
               <AutomationsPage leftCollapsed={left.collapsed} onExpandLeft={() => left.setCollapsed(false)} />
+            ) : view === 'designer' ? (
+              <DesignerPage leftCollapsed={left.collapsed} onExpandLeft={() => left.setCollapsed(false)} />
             ) : view === 'agents' ? (
               <AgentsPage leftCollapsed={left.collapsed} onExpandLeft={() => left.setCollapsed(false)} />
             ) : (
