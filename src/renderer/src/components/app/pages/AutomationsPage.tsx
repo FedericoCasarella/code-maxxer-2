@@ -25,6 +25,8 @@ import { Marquee } from '../Marquee'
 import { ProviderLogo } from '../Logos'
 import { modelLabel, providerOf } from '../ModelSelect'
 import { AutomationDialog, STEP_ICON } from './AutomationDialog'
+import { ToolActivity } from '../../affect/tool-activity'
+import { SegmentedControl } from '../../affect/segmented-control'
 import {
   STATUS_DOT, STATUS_TONE, absolute, ago, blankDraft, duration, fromTemplate, graceLabel, nextRunLabel, projectLabel, repeatsLabel, statusLabel,
   stepKindLabel, timeoutLabel, triggerSummary, usd
@@ -62,16 +64,20 @@ export function AutomationsPage({ leftCollapsed, onExpandLeft }: Props) {
   const [editing, setEditing] = useState<Editing | null>(null)
   const [toDelete, setToDelete] = useState<Automation | null>(null)
   const [run, setRun] = useState<AutomationRun | null>(null)
+  // How many times each automation ran, day by day, over the chosen stretch
+  const [span, setSpan] = usePersisted<'7' | '30' | '90'>('automations.span', '30')
+  const [times, setTimes] = useState<{ automationId: string; at: number }[]>([])
 
   // If the engine can't answer, the page simply shows no automations.
   const load = () => {
     void window.cm.automations.list().then(setItems, () => setItems((x) => x ?? []))
     void window.cm.automations.runs(undefined, 200).then(setRuns, () => {})
+    void window.cm.automations.runTimes(Number(span)).then(setTimes, () => {})
   }
   useEffect(() => {
     load()
     return window.cm.onEvent((e) => e.type === 'automations' && load())
-  }, [])
+  }, [span])
 
   const list = items ?? []
   const current = list.find((a) => a.id === open) ?? null
@@ -193,6 +199,7 @@ export function AutomationsPage({ leftCollapsed, onExpandLeft }: Props) {
             <Empty onCreate={() => create()} onTemplate={(id) => create(fromTemplate(TEMPLATES.find((x) => x.id === id)!, picked ?? '', workspaces))} />
           ) : (
             <>
+              {tab === 'automations' && <DailyRuns items={list} times={times} span={span} setSpan={setSpan} />}
               <div className="flex items-center gap-2">
                 <TextField
                   size="sm"
@@ -656,5 +663,47 @@ function TabBtn({ active, onClick, label, count }: { active: boolean; onClick: (
       <span className="text-[11.5px] tabular-nums text-mute">{count}</span>
       {active && <span className="absolute inset-x-0 -bottom-px h-[2px] rounded-full bg-ink" />}
     </button>
+  )
+}
+
+/** Every automation's runs per day over the last 7, 30 or 90 days: affectUI Tool Activity, one row per automation. */
+function DailyRuns({ items, times, span, setSpan }: { items: Automation[]; times: { automationId: string; at: number }[]; span: '7' | '30' | '90'; setSpan: (v: '7' | '30' | '90') => void }) {
+  const n = Number(span)
+  const days = useMemo(() => {
+    const key = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+    const out: { key: string; label: string; counts: Record<string, number> }[] = []
+    for (let i = n - 1; i >= 0; i--) {
+      const d = new Date()
+      d.setHours(0, 0, 0, 0)
+      d.setDate(d.getDate() - i)
+      out.push({ key: key(d), label: `${d.getDate()}/${d.getMonth() + 1}`, counts: {} })
+    }
+    const at = new Map(out.map((d) => [d.key, d]))
+    for (const r of times) {
+      const day = at.get(key(new Date(r.at)))
+      if (day) day.counts[r.automationId] = (day.counts[r.automationId] ?? 0) + 1
+    }
+    return out
+  }, [times, n])
+  // Rows: the automations that ran in the stretch, most runs first
+  const total = (id: string) => days.reduce((a, d) => a + (d.counts[id] ?? 0), 0)
+  const tools = items.filter((a) => total(a.id) > 0).sort((a, b) => total(b.id) - total(a.id)).map((a) => ({ id: a.id, name: a.name }))
+  return (
+    <div className="mb-5 flex flex-col gap-2">
+      <div className="flex justify-end">
+        <SegmentedControl
+          size="sm"
+          value={span}
+          onChange={(v) => setSpan(v as '7' | '30' | '90')}
+          aria-label={t('Period')}
+          options={[
+            { value: '7', label: t('7 days') },
+            { value: '30', label: t('30 days') },
+            { value: '90', label: t('90 days') }
+          ]}
+        />
+      </div>
+      <ToolActivity title={t('Runs per day')} icon={<CalendarClock size={15} />} unit={t('runs')} tools={tools} days={days.map(({ label, counts }) => ({ label, counts }))} />
+    </div>
   )
 }

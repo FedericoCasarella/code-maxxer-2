@@ -156,7 +156,7 @@ const design = Object.fromEntries(
 ) as unknown as DesignApi
 
 const automations = Object.fromEntries(
-  ['list', 'runs', 'save', 'setEnabled', 'remove', 'runNow'].map((m) => [m, (...a: unknown[]) => ipcRenderer.invoke(`automations:${m}`, ...a)])
+  ['list', 'runs', 'runTimes', 'save', 'setEnabled', 'remove', 'runNow'].map((m) => [m, (...a: unknown[]) => ipcRenderer.invoke(`automations:${m}`, ...a)])
 ) as unknown as AutomationsApi
 
 const brainAll = Object.fromEntries(

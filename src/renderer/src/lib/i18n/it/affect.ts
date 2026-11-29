@@ -362,5 +362,7 @@ export default {
   'Close the ones with nothing running': 'Chiudi quelle senza niente in esecuzione',
   "Fetch branches from the remote": "Aggiorna i branch dal remoto",
   "Agent time": "Tempo degli agenti",
-  "Run started": "Run avviata"
+  "Run started": "Run avviata",
+  "Runs per day": "Esecuzioni al giorno",
+  "runs": "esecuzioni"
 }

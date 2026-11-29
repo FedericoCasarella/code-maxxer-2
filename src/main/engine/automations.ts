@@ -75,6 +75,15 @@ export async function runs(automationId?: string, limit = 50): Promise<Automatio
   return r.rows.map(runRow)
 }
 
+/** When each run of the last `days` days started (ms), per automation: the page counts them per day itself. */
+export async function runTimes(days: number): Promise<{ automationId: string; at: number }[]> {
+  const r = await pool.query(
+    `select automation_id, extract(epoch from started_at) * 1000 as at from automation_runs where started_at >= now() - make_interval(days => $1)`,
+    [Math.max(1, Math.round(days))]
+  )
+  return r.rows.map((x) => ({ automationId: x.automation_id, at: Number(x.at) }))
+}
+
 export async function save(d: AutomationDraft, id?: string): Promise<Automation> {
   const key = id ?? 'au_' + randomUUID().slice(0, 8)
   await pool.query(
