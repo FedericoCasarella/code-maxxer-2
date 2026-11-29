@@ -16,10 +16,8 @@ import { OpenAIGlyph } from '../../Logos'
 import { Board } from './Board'
 import { GradientFloor } from '../../../affect/gradient-floor'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../../affect/resizable'
-import { Tooltip } from '../../../affect/tooltip'
 import { FeatureIcon } from './FeatureIcon'
 import { NewFeatureDialog, STATUSES } from './DesignerPage'
-import { IconButton } from '../../../affect/icon-button'
 
 type Tab = 'chat' | 'artifact' | 'timeline'
 const PROVIDERS: { id: ImageProvider; label: string }[] = [
@@ -118,7 +116,9 @@ export function DesignFeaturePage({ id }: { id: string }) {
           )}
         />
         <div className="flex-1" />
-        <IconButton className="no-drag" size="sm" label={t('Edit feature')} icon={<Pencil size={14} />} onClick={() => setEditing(true)} />
+        <Button className="no-drag" size="sm" variant="secondary" iconRight={<Pencil size={13} />} onClick={() => setEditing(true)}>
+          {t('Edit')}
+        </Button>
       </header>
       {/* The board and the designer's sidebar, resizable like the app's panes (the sidebar wide enough for the prompt) */}
       <ResizablePanelGroup direction="horizontal" className="min-h-0 flex-1" onLayout={(sz) => saveSplit(sz[1])}>
@@ -131,20 +131,19 @@ export function DesignFeaturePage({ id }: { id: string }) {
           {/* The same icon tabs as the app's right drawer */}
           <div className="flex h-11 shrink-0 items-center gap-0.5 border-b border-line px-2">
             {tabs.map(({ id: tid, label, icon: Icon }) => (
-              <Tooltip key={tid} content={label} side="bottom">
-                <button
-                  onClick={() => setTab(tid)}
-                  aria-label={label}
-                  aria-pressed={shown === tid}
-                  className={cn(
-                    'relative grid h-8 w-8 shrink-0 place-items-center rounded-md transition-colors',
-                    shown === tid ? 'text-ink' : 'text-mute hover:bg-white/[.05] hover:text-dim'
-                  )}
-                >
-                  <Icon size={15} />
-                  {shown === tid && <span className="absolute -bottom-[7px] left-1.5 right-1.5 h-[2px] rounded-full bg-ink" />}
-                </button>
-              </Tooltip>
+              <button
+                key={tid}
+                onClick={() => setTab(tid)}
+                aria-pressed={shown === tid}
+                className={cn(
+                  'relative flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] transition-colors',
+                  shown === tid ? 'text-ink' : 'text-mute hover:bg-white/[.05] hover:text-dim'
+                )}
+              >
+                <Icon size={15} />
+                {label}
+                {shown === tid && <span className="absolute -bottom-[7px] left-1.5 right-1.5 h-[2px] rounded-full bg-ink" />}
+              </button>
             ))}
           </div>
           {shown === 'chat' ? (

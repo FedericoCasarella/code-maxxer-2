@@ -137,6 +137,8 @@ body {
 :root.dark .ui-dlg { --ui-dlg-tray: #141416; }
 /* Same for cards floating over the app (the update popup): an opaque tray, nothing shows through. */
 :root.dark .cm-float .ui-crd { --ui-crd-tray: #141416; }
+/* The agent's questions (affectUI Approval Gates): an opaque tray, so the cards stacked behind don't show through */
+:root.dark .ui-gate { --ui-gate-tray: #19191c; --ui-gate-fill: #2c2c30; }
 :root.dark .cm-float .ui-seg { --ui-seg-tray: #141416; }
 
 /* A plan opened from the chat: a short ring so the eye finds it in the side panel. */
