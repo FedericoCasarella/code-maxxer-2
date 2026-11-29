@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
-import { Layers, Minus, Plus, Scan } from 'lucide-react'
+import { ChevronDown, Layers, Minus, Plus, Scan } from 'lucide-react'
 import type { DesignBoard, DesignShot, DesignStack } from '@shared/designer'
 import { cn } from '@/lib/utils'
 import { t } from '@/lib/i18n'
@@ -247,45 +247,57 @@ function Pile({
       >
         <span className="font-medium text-ink">{stack.title}</span>
         <span className="rounded-full bg-white/[.08] px-1.5 text-[11px] tabular-nums text-mute">{shots.length}</span>
+        {/* The chevron opens the pile into a row and folds it back */}
+        {shots.length > 1 && (
+          <button
+            type="button"
+            aria-label={spread ? t('Close') : t('Open')}
+            aria-expanded={spread}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={onToggle}
+            className="grid size-5 place-items-center rounded-md text-mute hover:bg-white/[.08] hover:text-ink"
+          >
+            <ChevronDown size={14} className={cn('transition-transform duration-300', !spread && '-rotate-90')} />
+          </button>
+        )}
       </div>
-      {spread ? (
-        <div className="flex items-start" style={{ gap: GAP }}>
-          {shots.map((x, i) => (
-            <ShotCard key={x.id} shot={x} onOpen={() => onOpenShot(i)} withText />
-          ))}
-        </div>
-      ) : (
-        // Closed: the cards stacked, the newest on top, the ones below peeking out; on hover they half open like a fan, with a soft glow
-        <div
-          className="relative cursor-pointer"
-          style={{ width: PILE_W, height: CARD_H + 16 }}
-          onPointerEnter={() => setFan(true)}
-          onPointerLeave={() => setFan(false)}
-          onClick={shots.length > 1 ? onToggle : () => onOpenShot(0)}
-        >
-          {shots
-            .slice(-3)
-            .reverse()
-            .map((x, i, arr) => (
-              <div
-                key={x.id}
-                className="absolute left-0 top-0 rounded-xl transition-[transform,box-shadow] duration-300 ease-out"
-                style={{
-                  transform:
-                    fan && arr.length > 1
-                      ? `translate(${i * 26}px, ${-i * 6}px) rotate(${i * 7}deg)`
-                      : `translate(${i * 8}px, ${i * 8}px) rotate(${i ? (i % 2 ? 1.5 : -1.5) : 0}deg)`,
-                  transformOrigin: '20% 100%',
-                  boxShadow: fan ? '0 0 28px rgba(217, 119, 87, 0.28)' : undefined,
-                  zIndex: arr.length - i
-                }}
-              >
-                <ShotCard shot={x} />
-              </div>
-            ))}
-          {!shots.length && <div className="grid h-full place-items-center rounded-xl border border-dashed border-line-strong text-[12px] text-mute">{t('Empty')}</div>}
-        </div>
-      )}
+      {/* One set of cards for both states, so opening and closing glide each card between the pile and its place in the row:
+          closed – stacked, newest on top (a fan with a soft glow on hover); open – side by side, with titles */}
+      <div
+        className="relative cursor-pointer transition-[width,height] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+        style={spread ? { width: shots.length * (CARD_W + GAP) - GAP, height: CARD_H + 76 } : { width: PILE_W, height: CARD_H + 16 }}
+        onPointerEnter={() => setFan(true)}
+        onPointerLeave={() => setFan(false)}
+        onClick={spread ? undefined : shots.length > 1 ? onToggle : () => onOpenShot(0)}
+      >
+        {shots.map((x, i) => {
+          const k = shots.length - 1 - i // depth from the top of the pile
+          const d = Math.min(k, 2)
+          const transform = spread
+            ? `translate(${i * (CARD_W + GAP)}px, 0) rotate(0deg)`
+            : fan && shots.length > 1
+              ? `translate(${d * 26}px, ${-d * 6}px) rotate(${d * 7}deg)`
+              : `translate(${d * 8}px, ${d * 8}px) rotate(${d ? (d % 2 ? 1.5 : -1.5) : 0}deg)`
+          return (
+            <div
+              key={x.id}
+              className="absolute left-0 top-0 rounded-xl transition-[transform,opacity,box-shadow] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+              style={{
+                transform,
+                transformOrigin: '20% 100%',
+                opacity: spread || k <= 2 ? 1 : 0,
+                boxShadow: fan && !spread ? '0 0 28px rgba(217, 119, 87, 0.28)' : undefined,
+                zIndex: spread ? 1 : shots.length - k,
+                // A little stagger, so the row unfolds from the pile
+                transitionDelay: `${(spread ? i : k) * 25}ms`
+              }}
+            >
+              <ShotCard shot={x} onOpen={spread ? () => onOpenShot(i) : undefined} withText={spread} />
+            </div>
+          )
+        })}
+        {!shots.length && <div className="grid h-full place-items-center rounded-xl border border-dashed border-line-strong text-[12px] text-mute">{t('Empty')}</div>}
+      </div>
     </div>
   )
 }
@@ -310,7 +322,7 @@ function ShotCard({ shot, onOpen, withText }: { shot: DesignShot; onOpen?: () =>
         {src ? <img src={src} alt={shot.title} className="size-full object-cover object-top" draggable={false} /> : <div className="size-full animate-pulse bg-white/[.04]" />}
       </button>
       {withText && (
-        <div className="mt-2 flex flex-col gap-0.5" onPointerDown={(e) => e.stopPropagation()}>
+        <div className="cm-in mt-2 flex flex-col gap-0.5" onPointerDown={(e) => e.stopPropagation()}>
           <input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
