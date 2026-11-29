@@ -53,15 +53,17 @@ export function DesignerPage({ leftCollapsed, onExpandLeft }: { leftCollapsed: b
       <PageHeader leftCollapsed={leftCollapsed} onExpandLeft={onExpandLeft}>
         <Palette size={14} className="text-accent" />
         <span className="font-medium text-ink">{t('Design')}</span>
-        <div className="flex-1" />
-        <Button className="no-drag" size="sm" iconRight={<Plus size={13} />} onClick={() => setCreating(true)} disabled={!projectId}>
-          {t('New')}
-        </Button>
       </PageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="px-6 py-5">
           <div className="mb-3 flex items-center gap-2">
             <ProjectPicker value={projectId} onChange={(id) => id && setProjectId(id)} />
+            <div className="flex-1" />
+            {!!items?.length && (
+              <Button size="sm" iconRight={<Plus size={13} />} onClick={() => setCreating(true)} disabled={!projectId}>
+                {t('New')}
+              </Button>
+            )}
           </div>
           {items && items.length === 0 ? (
             <div>
