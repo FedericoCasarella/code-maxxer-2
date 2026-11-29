@@ -428,5 +428,6 @@ export default {
   "Connect one in Settings → Image generation to start designing.": "Collegane uno in Impostazioni → Generazione immagini per iniziare a progettare.",
   "Not found or not signed in: run codex login in a terminal.": "Non trovata o senza login: esegui codex login in un terminale.",
   "Connect": "Collega",
-  "Disconnect": "Scollega"
+  "Disconnect": "Scollega",
+  "Edit feature": "Modifica feature"
 }

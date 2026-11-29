@@ -112,11 +112,12 @@ export function DesignerPage({ leftCollapsed, onExpandLeft }: { leftCollapsed: b
 }
 
 /** "+ New": the same fields as the list – emoji, name, type, status – then the feature's board opens. */
-export function NewFeatureDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
-  const [emoji, setEmoji] = useState('✨')
-  const [name, setName] = useState('')
-  const [kind, setKind] = useState<DesignKind>('feature')
-  const [status, setStatus] = useState<DesignStatus>('dev')
+export function NewFeatureDialog({ projectId, onClose, feature }: { projectId: string; onClose: () => void; feature?: DesignFeature }) {
+  // With a feature: its details, edited in place
+  const [emoji, setEmoji] = useState(feature?.emoji || '✨')
+  const [name, setName] = useState(feature?.name ?? '')
+  const [kind, setKind] = useState<DesignKind>(feature?.kind ?? 'feature')
+  const [status, setStatus] = useState<DesignStatus>(feature?.status ?? 'dev')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const nameRef = useRef<HTMLInputElement>(null)
@@ -125,6 +126,10 @@ export function NewFeatureDialog({ projectId, onClose }: { projectId: string; on
     setBusy(true)
     setError(null)
     try {
+      if (feature) {
+        await window.cm.designer.update(feature.id, { name: name.trim(), emoji: emoji.trim(), kind, status })
+        return onClose()
+      }
       const f = await window.cm.designer.create({ projectId, name, emoji: emoji.trim(), kind, status })
       onClose()
       actions.openDesigner(f.id)
@@ -138,7 +143,7 @@ export function NewFeatureDialog({ projectId, onClose }: { projectId: string; on
       open
       onOpenChange={(o) => !o && onClose()}
       size="md"
-      title={t('New feature')}
+      title={feature ? t('Edit feature') : t('New feature')}
       initialFocus={nameRef}
       footer={
         <>
@@ -146,7 +151,7 @@ export function NewFeatureDialog({ projectId, onClose }: { projectId: string; on
             {t('Cancel')}
           </Button>
           <Button size="sm" loading={busy} disabled={!name.trim()} onClick={() => void save()}>
-            {t('Create')}
+            {feature ? t('Save') : t('Create')}
           </Button>
         </>
       }

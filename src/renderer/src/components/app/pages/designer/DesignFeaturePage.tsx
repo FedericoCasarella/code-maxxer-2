@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, ChevronDown, FileText, GitBranch, History, Image as ImageIcon, MessageSquare, Rocket } from 'lucide-react'
+import { ArrowLeft, Pencil, ChevronDown, FileText, GitBranch, History, Image as ImageIcon, MessageSquare, Rocket } from 'lucide-react'
 import type { DesignBoard, DesignEvent, DesignFeature, DesignStatus, ImageGenState, ImageProvider } from '@shared/designer'
 import { actions, useStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
@@ -18,7 +18,8 @@ import { GradientFloor } from '../../../affect/gradient-floor'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../../affect/resizable'
 import { Tooltip } from '../../../affect/tooltip'
 import { FeatureIcon } from './FeatureIcon'
-import { STATUSES } from './DesignerPage'
+import { NewFeatureDialog, STATUSES } from './DesignerPage'
+import { IconButton } from '../../../affect/icon-button'
 
 type Tab = 'chat' | 'artifact' | 'timeline'
 const PROVIDERS: { id: ImageProvider; label: string }[] = [
@@ -52,6 +53,7 @@ export function DesignFeaturePage({ id }: { id: string }) {
   const [events, setEvents] = useState<DesignEvent[]>([])
   const [gen, setGen] = useState<ImageGenState | null>(null)
   const [tab, setTab] = useState<Tab>('chat')
+  const [editing, setEditing] = useState(false)
   const empty = useStore((s) => !!f?.workspaceId && !(s.messages[f.workspaceId] ?? []).length)
   const answered = useStore((s) => !!f?.workspaceId && (s.messages[f.workspaceId] ?? []).some((m) => m.role === 'assistant' && m.done))
 
@@ -115,6 +117,8 @@ export function DesignFeaturePage({ id }: { id: string }) {
             </button>
           )}
         />
+        <div className="flex-1" />
+        <IconButton className="no-drag" size="sm" label={t('Edit feature')} icon={<Pencil size={14} />} onClick={() => setEditing(true)} />
       </header>
       {/* The board and the designer's sidebar, resizable like the app's panes (the sidebar wide enough for the prompt) */}
       <ResizablePanelGroup direction="horizontal" className="min-h-0 flex-1" onLayout={(sz) => saveSplit(sz[1])}>
@@ -179,6 +183,7 @@ export function DesignFeaturePage({ id }: { id: string }) {
         </aside>
         </ResizablePanel>
       </ResizablePanelGroup>
+      {editing && <NewFeatureDialog projectId={f.projectId} feature={f} onClose={() => setEditing(false)} />}
     </div>
   )
 }
