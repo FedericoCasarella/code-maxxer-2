@@ -423,5 +423,7 @@ export default {
   "Choose an image": "Scegli un'immagine",
   "{provider} is not connected": "{provider} non è collegato",
   "Connect it in Settings → Image generation to start designing.": "Collegalo in Impostazioni → Generazione immagini per iniziare a progettare.",
-  "Open settings": "Apri impostazioni"
+  "Open settings": "Apri impostazioni",
+  "No image generator connected": "Nessun generatore di immagini collegato",
+  "Connect one in Settings → Image generation to start designing.": "Collegane uno in Impostazioni → Generazione immagini per iniziare a progettare."
 }

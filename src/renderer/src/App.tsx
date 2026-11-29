@@ -23,6 +23,7 @@ import { DesignPage } from './components/app/pages/DesignPage'
 import { SecurityPage } from './components/app/pages/SecurityPage'
 import { DocsPage } from './components/app/pages/DocsPage'
 import { AutomationsPage } from './components/app/pages/AutomationsPage'
+import { BlurCrossfade } from './components/affect/blur-crossfade'
 import { DesignerPage } from './components/app/pages/designer/DesignerPage'
 import { DesignFeaturePage } from './components/app/pages/designer/DesignFeaturePage'
 import { Toaster } from './components/affect/toaster'
@@ -137,6 +138,7 @@ export function App() {
   // Design mode, one feature: full window, no app sidebar (the board and the designer's sidebar)
   if (view === 'designer' && designFeature)
     return (
+      <BlurCrossfade id="design" morph="none" className="cm-fill h-full">
       <div key={lang} className="flex h-full flex-col bg-bg">
         <ErrorBoundary where="designer" resetKey={designFeature}>
           <DesignFeaturePage id={designFeature} />
@@ -147,6 +149,7 @@ export function App() {
         <QuitDialog />
         <Toaster position="bottom-right" />
       </div>
+      </BlurCrossfade>
     )
   if (view === 'settings')
     return (
@@ -160,6 +163,8 @@ export function App() {
       </div>
     )
   return (
+    // Work ↔ Design: the same crossfade instance as the feature page's (same place in the tree), so the switch blurs across
+    <BlurCrossfade id={view === 'designer' ? 'design' : 'work'} morph="none" className="cm-fill h-full">
     <div key={lang} className={cn('flex h-full flex-col bg-bg', dragSide && 'cursor-col-resize select-none')}>
       <ResizablePanelGroup direction="horizontal" onLayout={onLayout} className="min-h-0 flex-1">
         {leftShown && (
@@ -227,6 +232,7 @@ export function App() {
       <QuitDialog />
       <Toaster position="bottom-right" />
     </div>
+    </BlurCrossfade>
   )
 }
 

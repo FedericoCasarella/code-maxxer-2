@@ -249,6 +249,10 @@ body {
 /* Report: the KPI chart as wide as the panel, like the cards around it */
 .ui-kpi.cm-full { max-width: none; }
 
+/* Work ↔ Design crossfade around the whole app: its layers fill the window */
+.ui-bx.cm-fill > .ui-bx__layer { height: 100%; }
+.ui-bx.cm-fill > .ui-bx__layer--out { inset: 0; width: auto !important; }
+
 /* Chat plan: full width of the message column */
 .ui-pl.cm-plan-full { max-width: none; }
 

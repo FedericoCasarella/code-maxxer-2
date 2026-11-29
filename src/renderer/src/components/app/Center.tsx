@@ -15,6 +15,7 @@ import { EditorPanes, EditorTabs } from './editor/EditorTabs'
 import { BranchTabs } from './BranchTabs'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
+import { GradientFloor } from '../affect/gradient-floor'
 import { PushBlock } from './PushBlock'
 import type { PushRequest } from '@shared/types'
 
@@ -207,7 +208,12 @@ export function Chat({ wsId, designer }: { wsId: string; designer?: DesignerComp
     <>
       <div className="relative min-h-0 flex-1">
         <div ref={scroller} onScroll={onScroll} className="h-full overflow-y-auto overscroll-contain [overflow-anchor:auto]">
-          {messages.length === 0 ? (
+          {messages.length === 0 && designer ? (
+            // Design mode: the question itself, where the chat will be
+            <div className="grid h-full place-items-center px-6">
+              <h2 className="text-center text-[22px] font-semibold tracking-[-0.01em] text-ink">{designer.heading}</h2>
+            </div>
+          ) : messages.length === 0 ? (
             <div className="grid h-full place-items-center px-6">
               <EmptyState
                 bare
@@ -248,9 +254,18 @@ export function Chat({ wsId, designer }: { wsId: string; designer?: DesignerComp
           </button>
         )}
       </div>
-      <div className={designer ? 'w-full px-3 pb-3' : 'mx-auto w-full max-w-[760px] px-6 pb-4'}>
-        <Composer key={ws?.id ?? 'none'} ws={ws} autoFocus designer={designer} />
-      </div>
+      {designer && messages.length === 0 ? (
+        // Until the first message the prompt sits on a glowing floor
+        <GradientFloor className="w-full">
+          <div className="w-full px-3 pb-3 pt-10">
+            <Composer key={ws?.id ?? 'none'} ws={ws} autoFocus designer={designer} />
+          </div>
+        </GradientFloor>
+      ) : (
+        <div className={designer ? 'w-full px-3 pb-3' : 'mx-auto w-full max-w-[760px] px-6 pb-4'}>
+          <Composer key={ws?.id ?? 'none'} ws={ws} autoFocus designer={designer} />
+        </div>
+      )}
     </>
   )
 }

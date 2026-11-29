@@ -238,9 +238,28 @@ export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | 
               ]
   const effortItems: DropdownMenuItem[] = EFFORTS.map((e) => ({ label: t(e.label), type: 'radio' as const, checked: e.id === prefs.effort, onSelect: () => setPrefs({ effort: e.id }) }))
 
+  // Design mode with no image provider: no prompt, only the way to connect one
+  if (designer?.blocked)
+    return (
+      <div className="w-full">
+        <Card className="cm-in">
+          <CardHeader icon={<TriangleAlert size={15} className="text-warn" />} title={designer.blocked.title} description={designer.blocked.text} />
+          <CardFooter>
+            <span className="ms-auto flex">
+              <Button size="sm" variant="secondary" iconRight={<Settings size={13} />} onClick={designer.blocked.action.onClick}>
+                {designer.blocked.action.label}
+              </Button>
+            </span>
+          </CardFooter>
+        </Card>
+        <div className="mt-3 flex justify-end px-2">
+          <ModeSelect value="design" />
+        </div>
+      </div>
+    )
+
   return (
     <div className="w-full">
-      {designer && <div className="mb-2.5 px-1 text-[15px] font-medium text-ink">{designer.heading}</div>}
       {ws && <QueuePanel wsId={ws.id} />}
       <div
         onDragOver={(e) => {
@@ -458,21 +477,15 @@ export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | 
         </div>
       </div>
 
-      {designer?.blocked && (
-        // Why the prompt can't send yet, and the way to fix it
-        <Card className="cm-in mt-2">
-          <CardHeader icon={<TriangleAlert size={15} className="text-warn" />} title={designer.blocked.title} description={designer.blocked.text} />
-          <CardFooter>
-            <Button size="sm" variant="secondary" className="ms-auto" iconRight={<Settings size={13} />} onClick={designer.blocked.action.onClick}>
-              {designer.blocked.action.label}
-            </Button>
-          </CardFooter>
-        </Card>
-      )}
       {dict.error && (
         <button onClick={dict.dismissError} className="cm-in mt-2 block px-2 text-left text-[11.5px] text-bad">
           {dict.error}
         </button>
+      )}
+      {designer && (
+        <div className="mt-2 flex justify-end px-2">
+          <ModeSelect value="design" />
+        </div>
       )}
       {ws && !designer && (
         <div className="mt-2 flex items-center gap-3 px-2 text-[11.5px] text-mute">
@@ -495,7 +508,7 @@ export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | 
           ))}
           <div className="flex-1" />
           {/* Plan (soon), Design (Design mode), Work (acts right away) */}
-          <ModeSelect />
+          <ModeSelect value="work" />
           {scheduledHere > 0 && (
             <button
               onClick={() => actions.showRight('schedule')}
@@ -553,7 +566,7 @@ function MenuRow({ icon, label, kbd, onClick, disabled }: { icon: React.ReactNod
 
 
 /** Plan · Design · Work under the prompt: Design opens Design mode; Plan isn't there yet (a tooltip says so). */
-function ModeSelect() {
+function ModeSelect({ value }: { value: 'design' | 'work' }) {
   const box = useRef<HTMLDivElement>(null)
   const [plan, setPlan] = useState<{ left: number; width: number; height: number } | null>(null)
   // A disabled button gets no pointer: a see-through spot over Plan carries its tooltip
@@ -565,8 +578,8 @@ function ModeSelect() {
     <div ref={box} className="relative shrink-0">
       <SegmentedControl
         size="sm"
-        value="work"
-        onChange={(v) => v === 'design' && actions.openDesigner(null)}
+        value={value}
+        onChange={(v) => (v === value ? undefined : v === 'design' ? actions.openDesigner(null) : actions.backToWork())}
         aria-label={t('Mode')}
         options={[
           // Mode names, the same in every language
