@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from 'react'
 import { ChevronDown, Layers, Minus, Plus, Scan } from 'lucide-react'
 import type { DesignBoard, DesignShot, DesignStack } from '@shared/designer'
 import { cn } from '@/lib/utils'
@@ -335,10 +335,12 @@ function ShotCard({ shot, onOpen, withText }: { shot: DesignShot; onOpen?: () =>
             value={desc}
             onChange={(e) => setDesc(e.target.value)}
             onBlur={save}
-            rows={2}
+            rows={1}
             aria-label={t('Description')}
             placeholder={t('Description')}
-            className="w-full resize-none rounded bg-transparent px-1 text-[12px] leading-[1.45] text-dim outline-none focus:bg-white/[.05]"
+            // Grows with its text: the whole description shows, no scrollbar
+            style={{ fieldSizing: 'content' } as CSSProperties}
+            className="w-full resize-none overflow-hidden rounded bg-transparent px-1 text-[12px] leading-[1.45] text-dim outline-none focus:bg-white/[.05]"
           />
           {shot.url && (
             <a href={shot.url} target="_blank" rel="noreferrer" className="shot-link block px-1 text-[11px] text-mute hover:text-ink">
