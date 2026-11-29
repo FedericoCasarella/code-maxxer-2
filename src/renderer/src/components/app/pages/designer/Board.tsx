@@ -273,8 +273,9 @@ function Pile({
         {shots.map((x, i) => {
           const k = shots.length - 1 - i // depth from the top of the pile
           const d = Math.min(k, 2)
+          // Open: the cover stays where it is, the others come out from behind it into a row to its right
           const transform = spread
-            ? `translate(${i * (CARD_W + GAP)}px, 0) rotate(0deg)`
+            ? `translate(${k * (CARD_W + GAP)}px, 0) rotate(0deg)`
             : fan && shots.length > 1
               ? `translate(${d * 26}px, ${-d * 6}px) rotate(${d * 7}deg)`
               : `translate(${d * 8}px, ${d * 8}px) rotate(${d ? (d % 2 ? 1.5 : -1.5) : 0}deg)`
@@ -287,9 +288,9 @@ function Pile({
                 transformOrigin: '20% 100%',
                 opacity: spread || k <= 2 ? 1 : 0,
                 boxShadow: fan && !spread ? '0 0 28px rgba(217, 119, 87, 0.28)' : undefined,
-                zIndex: spread ? 1 : shots.length - k,
-                // A little stagger, so the row unfolds from the pile
-                transitionDelay: `${(spread ? i : k) * 25}ms`
+                zIndex: shots.length - k,
+                // A little stagger, so the row unfolds from behind the cover
+                transitionDelay: `${k * 25}ms`
               }}
             >
               <ShotCard shot={x} onOpen={spread ? () => onOpenShot(i) : undefined} withText={spread} />
