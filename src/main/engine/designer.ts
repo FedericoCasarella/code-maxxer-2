@@ -305,15 +305,17 @@ async function generateCodex(f: DesignFeature, prompt: string, count: number, st
   const dir = join(home(f.id), `codex-${Date.now()}`)
   mkdirSync(dir, { recursive: true })
   const n = Math.min(3, Math.max(1, count))
-  await new Promise<void>((done, fail) =>
-    execFile(
+  await new Promise<void>((done, fail) => {
+    const child = execFile(
       bin('codex'),
       ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-C', dir,
         `Generate ${n} image${n > 1 ? 's' : ''} with your image generation tool, landscape 16:10, from this brief:\n\n${prompt}\n\nSave each one in the current folder as a PNG (preview-1.png, preview-2.png, …). Reply only with the file names.`],
-      { env: shellEnv(), timeout: 10 * 60_000, maxBuffer: 8 * 1024 * 1024 },
+      { env: shellEnv(), timeout: 5 * 60_000, maxBuffer: 8 * 1024 * 1024 },
       (err, _out, errOut) => (err ? fail(new Error(String(errOut || err.message).trim().split('\n').pop())) : done())
     )
-  )
+    // codex exec also reads stdin when it is a pipe: without an end it waits for ever
+    child.stdin?.end()
+  })
   const files = readdirSync(dir).filter((x) => /\.(png|jpe?g|webp)$/i.test(x)).sort()
   if (!files.length) throw new Error('Codex did not save any image')
   const ids: string[] = []
