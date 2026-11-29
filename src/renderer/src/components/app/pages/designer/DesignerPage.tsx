@@ -37,7 +37,8 @@ export function DesignerPage({ leftCollapsed, onExpandLeft }: { leftCollapsed: b
   const [items, setItems] = useState<DesignFeature[] | null>(null)
   const [creating, setCreating] = useState(false)
   const workspaces = useStore((s) => s.workspaces)
-  const branchOf = (f: DesignFeature) => (f.devWorkspaceId ? workspaces.find((w) => w.id === f.devWorkspaceId) : undefined)
+  // The branch it is built on, else the designer chat's own (the same ones the delete dialog lists)
+  const branchOf = (f: DesignFeature) => workspaces.find((w) => w.id === f.devWorkspaceId) ?? workspaces.find((w) => w.id === f.workspaceId)
   const [editing, setEditing] = useState<DesignFeature | null>(null)
   const [toDelete, setToDelete] = useState<DesignFeature | null>(null)
 
@@ -100,7 +101,7 @@ export function DesignerPage({ leftCollapsed, onExpandLeft }: { leftCollapsed: b
                   )
                 },
                 {
-                  // The branch it is being built on (Develop feature), fuchsia like in the sidebar
+                  // Its branch: fuchsia once it's being built, like in the sidebar
                   id: 'branch', label: t('Branch'), icon: <GitBranch />, filter: 'options', value: (f) => branchOf(f)?.branch ?? '',
                   render: (f) => {
                     const w = branchOf(f)
