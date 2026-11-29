@@ -103,7 +103,8 @@ export function Board({ board, onMove }: { board: DesignBoard; onMove: (stackId:
   }, [stacks.length])
 
   const startPan = (e: RPointerEvent) => {
-    if ((e.target as HTMLElement).closest('[data-stack]')) return
+    // Only the board itself pans: not a pile, nor anything open over it (the photo viewer, a dialog)
+    if (!box.current?.contains(e.target as Node) || (e.target as HTMLElement).closest('[data-stack], [role="dialog"], dialog')) return
     pan.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y }
     ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
   }
@@ -113,6 +114,7 @@ export function Board({ board, onMove }: { board: DesignBoard; onMove: (stackId:
   }
 
   return (
+    <>
     <div
       ref={box}
       className="relative h-full min-h-0 flex-1 cursor-grab overflow-hidden bg-bg active:cursor-grabbing"
@@ -193,8 +195,9 @@ export function Board({ board, onMove }: { board: DesignBoard; onMove: (stackId:
         </button>
       </div>
 
-      {big && <ShotGallery images={big.shots.map((x) => ({ src: cache.get(x.path) ?? '', title: x.title }))} start={big.i} onClose={() => setBig(null)} />}
     </div>
+    {big && <ShotGallery images={big.shots.map((x) => ({ src: cache.get(x.path) ?? '', title: x.title }))} start={big.i} onClose={() => setBig(null)} />}
+    </>
   )
 }
 
