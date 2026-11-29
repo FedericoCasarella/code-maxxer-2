@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { CalendarDays, CircleDot, Palette, Plus, Shapes, Sparkles } from 'lucide-react'
+import { CalendarDays, CircleDot, MoreHorizontal, Palette, Pencil, Plus, Shapes, Sparkles, Trash2 } from 'lucide-react'
 import type { DesignFeature, DesignKind, DesignStatus } from '@shared/designer'
 import { actions } from '@/lib/store'
 import { t } from '@/lib/i18n'
 import { Badge } from '../../../affect/badge'
 import { Button } from '../../../affect/button'
 import { Dialog } from '../../../affect/dialog'
+import { DropdownMenu } from '../../../affect/dropdown-menu'
+import { ConfirmDialog } from '../../ConfirmDialog'
 import { EmptyState } from '../../../affect/empty-state'
 import { ListTable, period } from '../../../affect/list-table'
 import { Select } from '../../../affect/select'
@@ -35,6 +37,8 @@ export function DesignerPage({ leftCollapsed, onExpandLeft }: { leftCollapsed: b
   const [projectId, setProjectId] = usePickedProject()
   const [items, setItems] = useState<DesignFeature[] | null>(null)
   const [creating, setCreating] = useState(false)
+  const [editing, setEditing] = useState<DesignFeature | null>(null)
+  const [toDelete, setToDelete] = useState<DesignFeature | null>(null)
 
   useEffect(() => {
     if (!projectId) return
@@ -102,6 +106,28 @@ export function DesignerPage({ leftCollapsed, onExpandLeft }: { leftCollapsed: b
                 {
                   id: 'status', label: t('Status'), icon: <CircleDot />, filter: 'options', value: (f) => t(statusOf(f.status).label),
                   render: (f) => <Badge tone={statusOf(f.status).tone}>{t(statusOf(f.status).label)}</Badge>
+                },
+                {
+                  id: 'actions', label: '', width: 52, stopRowClick: true,
+                  render: (f) => (
+                    <DropdownMenu
+                      align="end"
+                      width={180}
+                      items={[
+                        { label: t('Edit'), icon: <Pencil size={14} />, onSelect: () => setEditing(f) },
+                        { label: t('Delete'), icon: <Trash2 size={14} />, danger: true, divider: true, onSelect: () => setToDelete(f) }
+                      ]}
+                      trigger={({ triggerProps }) => (
+                        <button
+                          {...triggerProps}
+                          aria-label={t('Feature actions')}
+                          className="grid size-7 place-items-center rounded-md text-mute hover:bg-white/[.06] hover:text-ink aria-expanded:bg-white/[.06]"
+                        >
+                          <MoreHorizontal size={14} />
+                        </button>
+                      )}
+                    />
+                  )
                 }
               ]}
             />
@@ -109,6 +135,21 @@ export function DesignerPage({ leftCollapsed, onExpandLeft }: { leftCollapsed: b
         </div>
       </div>
       {creating && projectId && <NewFeatureDialog projectId={projectId} onClose={() => setCreating(false)} />}
+      {editing && <NewFeatureDialog projectId={editing.projectId} feature={editing} onClose={() => setEditing(null)} />}
+      {toDelete && (
+        <ConfirmDialog
+          title={t('Delete feature "{name}"?', { name: toDelete.name })}
+          danger
+          confirmLabel={t('Delete')}
+          onClose={() => setToDelete(null)}
+          onConfirm={async () => {
+            await window.cm.designer.remove(toDelete.id)
+            setItems((x) => x?.filter((y) => y.id !== toDelete.id) ?? null)
+          }}
+        >
+          {t('Its board, artifact and the designer chat are deleted. A branch it was already built on stays.')}
+        </ConfirmDialog>
+      )}
     </>
   )
 }

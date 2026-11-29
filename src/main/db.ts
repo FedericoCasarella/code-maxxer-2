@@ -139,6 +139,10 @@ const toWorkspace = (r: any): Workspace => ({
 })
 
 export const db = {
+  /** A branch's row (its messages and runs go with it) */
+  async deleteWorkspace(id: string): Promise<void> {
+    await pool.query('delete from workspaces where id=$1', [id])
+  },
   /** A branch's color in the sidebar (Design mode's builds are fuchsia), and whether it stays out of it (the designer's chats). */
   async setWorkspaceLook(id: string, look: { color?: string | null; hidden?: boolean }): Promise<Workspace> {
     const r = await pool.query('update workspaces set color=coalesce($2, color), hidden=coalesce($3, hidden) where id=$1 returning *', [id, look.color ?? null, look.hidden ?? null])

@@ -51,6 +51,8 @@ type Wiring = {
   emit: (e: EngineEvent) => void
   send: (o: SendOptions) => void
   newWorkspace: (projectId: string, name: string) => Promise<Workspace>
+  /** Stops it, removes its worktree and its row */
+  removeWorkspace: (wsId: string) => Promise<void>
 }
 let wiring: Wiring | null = null
 export const setDesignerWiring = (w: Wiring) => void (wiring = w)
@@ -116,6 +118,9 @@ export async function update(id: string, patch: Partial<Pick<DesignFeature, 'nam
 }
 
 export async function remove(id: string): Promise<void> {
+  // The designer's own chat goes with the feature; the branch it was built on stays (that's the work)
+  const f = await feature(id).catch(() => null)
+  if (f?.workspaceId) await wiring?.removeWorkspace(f.workspaceId).catch(() => {})
   await pool.query('delete from design_features where id=$1', [id])
   changed(id)
 }

@@ -1022,7 +1022,21 @@ function handlers() {
   security.setSecurityWiring(emit, sendNow, (projectId, name, branch) => newWorkspace(projectId, name, branch))
   docs.setDocsWiring(sendNow, (projectId, name, branch) => newWorkspace(projectId, name, branch))
   // Design mode: features designed on a board with the designer agent, then built in Work mode
-  designer.setDesignerWiring({ emit, send: sendNow, newWorkspace: (projectId, name) => newWorkspace(projectId, name) })
+  designer.setDesignerWiring({
+    emit,
+    send: sendNow,
+    newWorkspace: (projectId, name) => newWorkspace(projectId, name),
+    removeWorkspace: async (wsId) => {
+      const w = await db.workspace(wsId)
+      const p = w && (await db.project(w.projectId))
+      if (!w || !p) return
+      orch.stop(w.id)
+      stopDevServer(w.id)
+      if (w.worktreePath !== p.path) await removeWorktree(p.path, w.worktreePath, w.branch).catch(() => {})
+      // Hidden from the sidebar anyway: the app's list drops it on the next load
+      await db.deleteWorkspace(w.id)
+    }
+  })
   for (const m of ['list', 'create', 'update', 'remove', 'board', 'moveStack', 'updateShot', 'timeline', 'develop', 'imageGen', 'saveImageGen', 'higgsfieldConnect', 'higgsfieldDisconnect'] as const)
     ipcMain.handle(`designer:${m}`, (_e, ...a: unknown[]) => (designer[m] as (...x: unknown[]) => unknown)(...a))
   for (const [name, fn] of Object.entries(designer.designerActions))

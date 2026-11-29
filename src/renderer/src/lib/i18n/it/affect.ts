@@ -429,5 +429,8 @@ export default {
   "Not found or not signed in: run codex login in a terminal.": "Non trovata o senza login: esegui codex login in un terminale.",
   "Connect": "Collega",
   "Disconnect": "Scollega",
-  "Edit feature": "Modifica feature"
+  "Edit feature": "Modifica feature",
+  "Feature actions": "Azioni della feature",
+  "Delete feature \"{name}\"?": "Eliminare la feature \"{name}\"?",
+  "Its board, artifact and the designer chat are deleted. A branch it was already built on stays.": "Vengono eliminati la lavagna, l'artefatto e la chat con il designer. Il branch su cui è già stata sviluppata resta."
 }
