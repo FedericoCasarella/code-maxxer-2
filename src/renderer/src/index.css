@@ -253,6 +253,10 @@ body {
 .ui-bx.cm-fill > .ui-bx__layer { height: 100%; }
 .ui-bx.cm-fill > .ui-bx__layer--out { inset: 0; width: auto !important; }
 
+/* Design mode's floor behind the first prompt: softer, and stretched up to fill its box (it scales with the width) */
+.ui-gf.cm-floor { --ui-gf-bg: var(--color-bg); opacity: 0.35; -webkit-mask-image: linear-gradient(to top, #000 55%, transparent); mask-image: linear-gradient(to top, #000 55%, transparent); }
+.ui-gf.cm-floor .ui-gf-layer { transform: scaleY(2.2); transform-origin: 50% 100%; }
+
 /* Chat plan: full width of the message column */
 .ui-pl.cm-plan-full { max-width: none; }
 

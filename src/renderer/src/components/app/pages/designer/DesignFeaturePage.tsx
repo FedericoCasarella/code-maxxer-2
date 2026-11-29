@@ -14,6 +14,7 @@ import { Chat } from '../../Center'
 import { Marquee } from '../../Marquee'
 import { OpenAIGlyph } from '../../Logos'
 import { Board } from './Board'
+import { GradientFloor } from '../../../affect/gradient-floor'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../../affect/resizable'
 import { Tooltip } from '../../../affect/tooltip'
 import { FeatureIcon } from './FeatureIcon'
@@ -51,6 +52,7 @@ export function DesignFeaturePage({ id }: { id: string }) {
   const [events, setEvents] = useState<DesignEvent[]>([])
   const [gen, setGen] = useState<ImageGenState | null>(null)
   const [tab, setTab] = useState<Tab>('chat')
+  const empty = useStore((s) => !!f?.workspaceId && !(s.messages[f.workspaceId] ?? []).length)
   const answered = useStore((s) => !!f?.workspaceId && (s.messages[f.workspaceId] ?? []).some((m) => m.role === 'assistant' && m.done))
 
   useEffect(() => {
@@ -143,7 +145,13 @@ export function DesignFeaturePage({ id }: { id: string }) {
           </div>
           {shown === 'chat' ? (
             f.workspaceId ? (
-              <div className="flex min-h-0 flex-1 flex-col">
+              <div className="relative isolate flex min-h-0 flex-1 flex-col">
+                {/* Until the first message: a glowing floor behind the prompt, a third of the column high */}
+                {empty && (
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[40%]">
+                    <GradientFloor className="cm-floor h-full" />
+                  </div>
+                )}
                 <Chat
                   wsId={f.workspaceId}
                   designer={{

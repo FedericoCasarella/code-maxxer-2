@@ -15,7 +15,6 @@ import { EditorPanes, EditorTabs } from './editor/EditorTabs'
 import { BranchTabs } from './BranchTabs'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
-import { GradientFloor } from '../affect/gradient-floor'
 import { PushBlock } from './PushBlock'
 import type { PushRequest } from '@shared/types'
 
@@ -254,18 +253,9 @@ export function Chat({ wsId, designer }: { wsId: string; designer?: DesignerComp
           </button>
         )}
       </div>
-      {designer && messages.length === 0 ? (
-        // Until the first message the prompt sits on a glowing floor
-        <GradientFloor className="w-full">
-          <div className="w-full px-3 pb-3 pt-10">
-            <Composer key={ws?.id ?? 'none'} ws={ws} autoFocus designer={designer} />
-          </div>
-        </GradientFloor>
-      ) : (
-        <div className={designer ? 'w-full px-3 pb-3' : 'mx-auto w-full max-w-[760px] px-6 pb-4'}>
-          <Composer key={ws?.id ?? 'none'} ws={ws} autoFocus designer={designer} />
-        </div>
-      )}
+      <div className={designer ? 'relative w-full px-3 pb-3' : 'mx-auto w-full max-w-[760px] px-6 pb-4'}>
+        <Composer key={ws?.id ?? 'none'} ws={ws} autoFocus designer={designer} />
+      </div>
     </>
   )
 }
