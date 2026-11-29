@@ -435,5 +435,7 @@ export default {
   "Its board, artifact and the designer chat are deleted. A branch it was already built on stays.": "Vengono eliminati la lavagna, l'artefatto e la chat con il designer. Il branch su cui è già stata sviluppata resta.",
   "Its board and artifact are deleted.": "Vengono eliminati la lavagna e l'artefatto.",
   "Delete the designer's chat branch too": "Elimina anche il branch della chat con il designer",
-  "Delete the branch it was built on too": "Elimina anche il branch su cui è stata sviluppata"
+  "Delete the branch it was built on too": "Elimina anche il branch su cui è stata sviluppata",
+  "Feature only": "Solo la feature",
+  "Feature and branches": "Feature e branch"
 }

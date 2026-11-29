@@ -7,8 +7,6 @@ import { Badge } from '../../../affect/badge'
 import { Button } from '../../../affect/button'
 import { Dialog } from '../../../affect/dialog'
 import { DropdownMenu } from '../../../affect/dropdown-menu'
-import { ConfirmDialog } from '../../ConfirmDialog'
-import { SwitchCallout } from '../../SwitchCallout'
 import { EmptyState } from '../../../affect/empty-state'
 import { ListTable, period } from '../../../affect/list-table'
 import { Select } from '../../../affect/select'
@@ -210,28 +208,43 @@ export function NewFeatureDialog({ projectId, onClose, feature }: { projectId: s
   )
 }
 
-/** Deleting a feature: its branches stay unless the user turns them on here. */
+/** Deleting a feature: two answers, the feature alone or with its branches (they stay unless the user picks that). */
 function DeleteFeature({ f, onClose, onDeleted }: { f: DesignFeature; onClose: () => void; onDeleted: () => void }) {
-  const [designerBranch, setDesignerBranch] = useState(false)
-  const [devBranch, setDevBranch] = useState(false)
+  const [busy, setBusy] = useState<'only' | 'all' | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const go = async (all: boolean) => {
+    setBusy(all ? 'all' : 'only')
+    setError(null)
+    try {
+      await window.cm.designer.remove(f.id, { designerBranch: all, devBranch: all })
+      onDeleted()
+      onClose()
+    } catch (e) {
+      setError(String((e as Error).message).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+      setBusy(null)
+    }
+  }
   return (
-    <ConfirmDialog
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      size="sm"
       title={t('Delete feature "{name}"?', { name: f.name })}
-      danger
-      confirmLabel={t('Delete')}
-      onClose={onClose}
-      onConfirm={async () => {
-        await window.cm.designer.remove(f.id, { designerBranch, devBranch })
-        onDeleted()
-      }}
+      footer={
+        <>
+          <Button size="sm" variant="secondary" onClick={onClose}>
+            {t('Cancel')}
+          </Button>
+          <Button size="sm" variant="secondary" loading={busy === 'only'} disabled={!!busy} onClick={() => void go(false)}>
+            {t('Feature only')}
+          </Button>
+          <Button size="sm" variant="destructive" loading={busy === 'all'} disabled={!!busy} onClick={() => void go(true)}>
+            {t('Feature and branches')}
+          </Button>
+        </>
+      }
     >
-      <div className="flex flex-col gap-2">
-        <p>{t('Its board and artifact are deleted.')}</p>
-        {f.workspaceId && (
-          <SwitchCallout title={t("Delete the designer's chat branch too")} checked={designerBranch} onChange={setDesignerBranch} />
-        )}
-        {f.devWorkspaceId && <SwitchCallout title={t('Delete the branch it was built on too')} checked={devBranch} onChange={setDevBranch} />}
-      </div>
-    </ConfirmDialog>
+      {error && <div className="selectable rounded-lg bg-bad/10 px-3 py-2 text-[12px] text-bad">{error}</div>}
+    </Dialog>
   )
 }
