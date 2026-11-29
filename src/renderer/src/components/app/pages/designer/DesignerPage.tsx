@@ -13,6 +13,7 @@ import { TextField } from '../../../affect/text-field'
 import { PageHeader } from '../../PageHeader'
 import { ProjectPicker, usePickedProject } from '../../ProjectPicker'
 import { Marquee } from '../../Marquee'
+import { FeatureIcon, FeatureIconPicker } from './FeatureIcon'
 
 export const KINDS: { value: DesignKind; label: string }[] = [
   { value: 'feature', label: 'Feature' },
@@ -86,7 +87,7 @@ export function DesignerPage({ leftCollapsed, onExpandLeft }: { leftCollapsed: b
                   id: 'name', label: t('Name'), icon: <Shapes />, width: '46%', filter: 'text', value: (f) => f.name,
                   render: (f) => (
                     <div className="flex items-center gap-2.5 py-1">
-                      <span className="grid size-7 shrink-0 place-items-center rounded-lg border border-line bg-panel text-[15px]">{f.emoji || '✦'}</span>
+                      <span className="grid size-7 shrink-0 place-items-center rounded-lg border border-line bg-panel text-ink"><FeatureIcon value={f.emoji} size={15} /></span>
                       <Marquee className="min-w-0 font-medium text-ink" delay={300} hoverTarget=".design-row">{f.name}</Marquee>
                     </div>
                   )
@@ -152,7 +153,7 @@ export function NewFeatureDialog({ projectId, onClose }: { projectId: string; on
     >
       <div className="flex flex-col gap-3">
         <div className="flex gap-2">
-          <EmojiPick value={emoji} onChange={setEmoji} />
+          <FeatureIconPicker value={emoji} onChange={setEmoji} />
           <TextField
             ref={nameRef}
             className="flex-1"
@@ -170,43 +171,5 @@ export function NewFeatureDialog({ projectId, onClose }: { projectId: string; on
         {error && <div className="rounded-lg bg-bad/10 px-3 py-2 text-[12px] text-bad">{error}</div>}
       </div>
     </Dialog>
-  )
-}
-
-/** The feature's icon: a click opens the system emoji picker, the chosen emoji takes its place. */
-function EmojiPick({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const input = useRef<HTMLInputElement>(null)
-  const open = () => {
-    const el = input.current
-    if (!el) return
-    el.value = ''
-    el.focus()
-    void window.cm.emojiPanel()
-  }
-  return (
-    <div className="flex flex-col gap-1.5">
-      <span className="text-[12.5px] font-medium text-ink">{t('Icon')}</span>
-      <button
-        type="button"
-        onClick={open}
-        aria-label={t('Choose an emoji')}
-        title={t('Choose an emoji')}
-        className="relative grid size-9 place-items-center rounded-lg border border-line-strong bg-raised text-[18px] hover:border-white/25"
-      >
-        {value || '✨'}
-        {/* What the picker types lands here, out of sight */}
-        <input
-          ref={input}
-          tabIndex={-1}
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-0"
-          onChange={(e) => {
-            const picked = [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(e.target.value)].map((x) => x.segment).pop()
-            if (picked) onChange(picked)
-            e.target.blur()
-          }}
-        />
-      </button>
-    </div>
   )
 }

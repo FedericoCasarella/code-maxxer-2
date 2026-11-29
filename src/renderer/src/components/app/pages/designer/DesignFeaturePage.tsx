@@ -14,6 +14,7 @@ import { Chat } from '../../Center'
 import { Marquee } from '../../Marquee'
 import { OpenAIGlyph } from '../../Logos'
 import { Board } from './Board'
+import { FeatureIcon } from './FeatureIcon'
 import { STATUSES } from './DesignerPage'
 
 type Tab = 'chat' | 'artifact' | 'timeline'
@@ -73,7 +74,7 @@ export function DesignFeaturePage({ id }: { id: string }) {
           <ArrowLeft size={14} /> {t('Design')}
         </button>
         <span className="text-mute">/</span>
-        <span className="text-[15px]">{f.emoji || '✦'}</span>
+        <span className="grid place-items-center text-ink"><FeatureIcon value={f.emoji} size={15} /></span>
         <Marquee className="min-w-0 max-w-[40%] font-medium text-ink" delay={300}>{f.name}</Marquee>
         <DropdownMenu
           width={180}
@@ -245,7 +246,7 @@ function Timeline({ f, events }: { f: DesignFeature; events: DesignEvent[] }) {
         </button>
       )}
       <AgentTrail
-        title={`${f.emoji} ${f.name}`}
+        title={f.name}
         steps={steps}
         labels={{
           title: t('Progress'), running: t('Working'), approval: t('Approval'), waiting: t('Needs you'), failed: t('Failed'), declined: t('Declined'), done: t('Done'),

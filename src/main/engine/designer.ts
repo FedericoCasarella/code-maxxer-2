@@ -58,6 +58,8 @@ type Stored = { higgsfield?: { url?: string; token?: string }; gpt?: { key?: str
 const FUCHSIA = '#d946ef'
 const home = (featureId: string) => join(homedir(), '.code-maxxer-2', 'design', featureId)
 const ms = (d: Date | string) => new Date(d).getTime()
+/** The feature's name with its emoji in front (an icon of the set or an uploaded image stays out of the text) */
+const label = (f: { emoji: string; name: string }) => (f.emoji && !/^(icon|img):/.test(f.emoji) ? `${f.emoji} ${f.name}` : f.name)
 
 const toFeature = (r: any): DesignFeature => ({
   id: r.id, projectId: r.project_id, name: r.name, emoji: r.emoji, kind: r.kind, status: r.status, createdAt: ms(r.created_at),
@@ -186,7 +188,7 @@ export async function designerProtocol(wsId: string, worktree: string): Promise<
       ? 'Previews: generate them with the Higgsfield MCP tools (mcp__higgsfield__*, image models such as GPT Image 2 or Nano Banana), then put each result on the board with mcp__cm2__design_board_add (url).'
       : 'Previews: generate them with mcp__cm2__design_generate (it calls GPT image generation and puts the images on the board).'
   return (
-    `DESIGN MODE — you are the designer agent of the feature "${f.emoji} ${f.name}" (${f.kind}). You design it, you do NOT write the app's code here: never edit files of the repo. ` +
+    `DESIGN MODE — you are the designer agent of the feature "${label(f)}" (${f.kind}). You design it, you do NOT write the app's code here: never edit files of the repo. ` +
     'Work in steps. (1) MOODBOARD: from what the user wants, make sure you know: the goal (what the user must be able to do with it), side effects on the rest of the app, synergies with existing features, ' +
     'visual references (e.g. Apple style, a product they like), and the previews needed (desktop, tablet, mobile, responsive). Read the codebase to learn what exists. Ask what is missing with mcp__cm2__ask_user, a few questions at a time. ' +
     'Also propose expansions and security aspects the user did not mention, from what was described. ' +
@@ -315,7 +317,7 @@ export async function develop(id: string): Promise<string> {
   const b = await board(id)
   const shots = f.artifact.shots.map((sid) => b.shots.find((s) => s.id === sid)).filter((s): s is NonNullable<typeof s> => !!s)
   const text = [
-    `Build this feature, designed in Design mode: [${f.emoji} ${f.name}](cm2://design/${f.id})`,
+    `Build this feature, designed in Design mode: [${label(f)}](cm2://design/${f.id})`,
     '',
     f.artifact.summary,
     '',

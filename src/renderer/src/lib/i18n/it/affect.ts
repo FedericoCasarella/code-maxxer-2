@@ -414,5 +414,11 @@ export default {
   "more": "altri",
   "Show fewer": "Mostra meno",
   "Available soon": "Presto disponibile",
-  "Choose an emoji": "Scegli un'emoji"
+  "Choose an emoji": "Scegli un'emoji",
+  "Choose an icon": "Scegli un'icona",
+  "Emoji": "Emoji",
+  "Upload": "Carica",
+  "All emoji": "Tutte le emoji",
+  "A square image works best; it is shrunk to 96px.": "Meglio un'immagine quadrata: viene ridotta a 96px.",
+  "Choose an image": "Scegli un'immagine"
 }
