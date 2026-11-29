@@ -261,7 +261,7 @@ body {
 .ui-gf.cm-floor .ui-gf-layer { transform: scaleY(2.2); transform-origin: 50% 100%; }
 
 /* Design mode's image provider picker (affectUI Model Picker): no speed/quality/cost columns, bigger brand icons */
-.ui-mdp.cm-providers .ui-mdp__cols { display: none; }
+.ui-mdp.cm-providers .ui-mdp__cols, .ui-mdp.cm-providers .ui-mdp__varies { display: none; }
 .ui-mdp.cm-providers .ui-mdp__option .ui-mdp__glyph { width: 30px; height: 30px; border-radius: 8px; }
 .ui-mdp.cm-providers .ui-mdp__option .ui-mdp__glyph > svg, .ui-mdp.cm-providers .ui-mdp__option .ui-mdp__glyph > img { width: 20px; height: 20px; }
 .ui-mdp.cm-providers .ui-mdp__trigger .ui-mdp__glyph > svg, .ui-mdp.cm-providers .ui-mdp__trigger .ui-mdp__glyph > img { width: 16px; height: 16px; }
