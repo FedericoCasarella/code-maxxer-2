@@ -215,6 +215,7 @@ function Pile({
   onOpenShot: (i: number) => void
 }) {
   const drag = useRef<{ x: number; y: number; sx: number; sy: number; moved: boolean } | null>(null)
+  const [fan, setFan] = useState(false)
   const spread = open && shots.length > 1
   const down = (e: RPointerEvent) => {
     e.stopPropagation()
@@ -254,16 +255,30 @@ function Pile({
           ))}
         </div>
       ) : (
-        // Closed: the cards stacked, the newest on top, the ones below peeking out
-        <div className="relative cursor-pointer" style={{ width: PILE_W, height: CARD_H + 16 }} onClick={shots.length > 1 ? onToggle : () => onOpenShot(0)}>
+        // Closed: the cards stacked, the newest on top, the ones below peeking out; on hover they half open like a fan, with a soft glow
+        <div
+          className="relative cursor-pointer"
+          style={{ width: PILE_W, height: CARD_H + 16 }}
+          onPointerEnter={() => setFan(true)}
+          onPointerLeave={() => setFan(false)}
+          onClick={shots.length > 1 ? onToggle : () => onOpenShot(0)}
+        >
           {shots
             .slice(-3)
             .reverse()
             .map((x, i, arr) => (
               <div
                 key={x.id}
-                className="absolute left-0 top-0 transition-transform duration-300"
-                style={{ transform: `translate(${i * 8}px, ${i * 8}px) rotate(${i ? (i % 2 ? 1.5 : -1.5) : 0}deg)`, zIndex: arr.length - i }}
+                className="absolute left-0 top-0 rounded-xl transition-[transform,box-shadow] duration-300 ease-out"
+                style={{
+                  transform:
+                    fan && arr.length > 1
+                      ? `translate(${i * 26}px, ${-i * 6}px) rotate(${i * 7}deg)`
+                      : `translate(${i * 8}px, ${i * 8}px) rotate(${i ? (i % 2 ? 1.5 : -1.5) : 0}deg)`,
+                  transformOrigin: '20% 100%',
+                  boxShadow: fan ? '0 0 28px rgba(217, 119, 87, 0.28)' : undefined,
+                  zIndex: arr.length - i
+                }}
               >
                 <ShotCard shot={x} />
               </div>
