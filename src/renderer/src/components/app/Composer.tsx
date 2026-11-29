@@ -15,6 +15,7 @@ import { QueuePanel } from './QueuePanel'
 import { AttachmentChips, PickChips, useAttachments } from './Attachments'
 import { PICK_EVENT, picksText, type PreviewPick } from '@/lib/pick-element'
 import { DictationBar, DictationText, useDictation } from './Dictation'
+import { VoiceCapture } from '../affect/voice-capture'
 import { useAgentMention } from './AgentMention'
 import { SkillHighlights, useSkillSlash } from './SkillSlash'
 import { t } from '@/lib/i18n'
@@ -122,6 +123,16 @@ export function Composer({ ws, autoFocus, onSent }: { ws: Workspace | null; auto
     })
   })
   const [flash, setFlash] = useState(false)
+  // While dictating, the keys the Voice Capture panel shows: ⌥ Space ends it, Esc cancels
+  useEffect(() => {
+    if (!dict.active) return
+    const on = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') (e.preventDefault(), dict.cancel())
+      else if (e.code === 'Space' && e.altKey) (e.preventDefault(), dict.commit())
+    }
+    window.addEventListener('keydown', on, true)
+    return () => window.removeEventListener('keydown', on, true)
+  }, [dict.active])
   useEffect(() => {
     if (!flash) return
     const id = setTimeout(() => setFlash(false), 400)
@@ -219,7 +230,9 @@ export function Composer({ ws, autoFocus, onSent }: { ws: Workspace | null; auto
   const effortItems: DropdownMenuItem[] = EFFORTS.map((e) => ({ label: t(e.label), type: 'radio' as const, checked: e.id === prefs.effort, onSelect: () => setPrefs({ effort: e.id }) }))
 
   return (
-    <div className="w-full">
+    <div className="relative w-full">
+      {/* Dictating: the affectUI Voice Capture panel above the prompt */}
+      {dict.active && <VoiceCapture start={0} className="pointer-events-none absolute bottom-full left-2 z-10 mb-2" />}
       {ws && <QueuePanel wsId={ws.id} />}
       <div
         onDragOver={(e) => {

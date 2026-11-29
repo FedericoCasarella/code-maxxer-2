@@ -360,5 +360,7 @@ export default {
   "Step {n} of {all}": "Step {n} di {all}",
   'Fix this issue found on the board:': 'Risolvi questa issue trovata sulla board:',
   'Close the ones with nothing running': 'Chiudi quelle senza niente in esecuzione',
-  "Fetch branches from the remote": "Aggiorna i branch dal remoto"
+  "Fetch branches from the remote": "Aggiorna i branch dal remoto",
+  "Agent time": "Tempo degli agenti",
+  "Run started": "Run avviata"
 }
