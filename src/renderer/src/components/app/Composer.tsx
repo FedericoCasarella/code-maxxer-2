@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Marquee } from './Marquee'
 import { autoformat, backspaceInList, enterInList, indentInList, toMarkdown } from '@/lib/listEditing'
-import { ArrowUp, BrainCircuit, Hammer, ListChecks, Palette, CalendarClock, ChevronDown, Clock, Ellipsis, Folder, Gauge, GitBranch, Mic, Plus, Shield, ShieldCheck, Square, Sunrise, Workflow, Zap } from 'lucide-react'
+import { ArrowUp, BrainCircuit, Code, ListChecks, Palette, CalendarClock, ChevronDown, Clock, Ellipsis, Folder, Gauge, GitBranch, Mic, Plus, Shield, ShieldCheck, Square, Sunrise, Workflow, Zap } from 'lucide-react'
 import { Popover } from '../affect/popover'
 import { ScheduleDialog } from './ScheduleDialog'
 import type { Attachment, ExecMode, SendOptions, Workspace } from '@shared/types'
@@ -490,7 +490,7 @@ export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | 
               // Mode names, the same in every language
               { value: 'plan', label: 'Plan', icon: <ListChecks size={13} /> },
               { value: 'design', label: 'Design', icon: <Palette size={13} /> },
-              { value: 'work', label: 'Work', icon: <Hammer size={13} /> }
+              { value: 'work', label: 'Work', icon: <Code size={13} /> }
             ]}
           />
           {scheduledHere > 0 && (
