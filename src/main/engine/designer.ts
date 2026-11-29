@@ -333,8 +333,13 @@ async function generateCodex(f: DesignFeature, prompt: string, count: number, st
     // codex exec also reads stdin when it is a pipe: without an end it waits for ever
     child.stdin?.end()
   })
-  const files = readdirSync(dir).filter((x) => /\.(png|jpe?g|webp)$/i.test(x)).sort()
-  if (!files.length) throw new Error('Codex did not save any image')
+  // Only real images: Codex without its image tool may write an SVG or text under a .png name
+  const real = (f: string) => {
+    const h = readFileSync(join(dir, f)).subarray(0, 12)
+    return (h[0] === 0x89 && h[1] === 0x50) || (h[0] === 0xff && h[1] === 0xd8) || h.subarray(8, 12).toString() === 'WEBP'
+  }
+  const files = readdirSync(dir).filter((x) => /\.(png|jpe?g|webp)$/i.test(x) && real(x)).sort()
+  if (!files.length) throw new Error('Codex did not generate any image: its image generation tool is not available with this account. Use an API key or Higgsfield (Settings → Image generation).')
   const ids: string[] = []
   for (const [i, x] of files.entries()) ids.push(await addShot(f, { path: join(dir, x), stack, source: 'generated', title: `${stack} ${i + 1}` }, worktree))
   return ids
