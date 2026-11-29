@@ -14,6 +14,8 @@ export type DesignFeature = {
   createdAt: number
   /** The designer agent's chat (a branch of its own, hidden from the sidebar) */
   workspaceId: string | null
+  /** The feature's branch as it shows in the sidebar (its own Work chat, not the designer's) */
+  branchWorkspaceId: string | null
   /** The branch the feature is built on, once "Develop feature" ran */
   devWorkspaceId: string | null
   provider: ImageProvider

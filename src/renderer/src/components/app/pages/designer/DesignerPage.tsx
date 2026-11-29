@@ -38,7 +38,7 @@ export function DesignerPage({ leftCollapsed, onExpandLeft }: { leftCollapsed: b
   const [creating, setCreating] = useState(false)
   const workspaces = useStore((s) => s.workspaces)
   // The branch it is built on, else the designer chat's own (the same ones the delete dialog lists)
-  const branchOf = (f: DesignFeature) => workspaces.find((w) => w.id === f.devWorkspaceId) ?? workspaces.find((w) => w.id === f.workspaceId)
+  const branchOf = (f: DesignFeature) => workspaces.find((w) => w.id === f.devWorkspaceId) ?? workspaces.find((w) => w.id === f.branchWorkspaceId)
   const [editing, setEditing] = useState<DesignFeature | null>(null)
   const [toDelete, setToDelete] = useState<DesignFeature | null>(null)
 
@@ -230,7 +230,7 @@ export function NewFeatureDialog({ projectId, onClose, feature }: { projectId: s
 function DeleteFeature({ f, onClose, onDeleted }: { f: DesignFeature; onClose: () => void; onDeleted: () => void }) {
   const [busy, setBusy] = useState<'only' | 'all' | null>(null)
   const workspaces = useStore((s) => s.workspaces)
-  const branches = [f.devWorkspaceId, f.workspaceId].map((id) => workspaces.find((w) => w.id === id)).filter((w) => !!w)
+  const branches = [f.devWorkspaceId, f.branchWorkspaceId].map((id) => workspaces.find((w) => w.id === id)).filter((w) => !!w)
   const [error, setError] = useState<string | null>(null)
   const go = async (all: boolean) => {
     setBusy(all ? 'all' : 'only')

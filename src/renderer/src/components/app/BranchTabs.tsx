@@ -24,7 +24,8 @@ const save = (ids: string[]) => {
 /** The branches opened in the chat, as tabs (like open files): a click goes back to one, × closes it. */
 export function BranchTabs() {
   const selectedWs = useStore((s) => s.selectedWs)
-  const workspaces = useStore((s) => s.workspaces)
+  const allWs = useStore((s) => s.workspaces)
+  const workspaces = useMemo(() => allWs.filter((w) => !w.hidden), [allWs])
   const projects = useStore((s) => s.projects)
   const [ids, setIds] = useState<string[]>(load)
 

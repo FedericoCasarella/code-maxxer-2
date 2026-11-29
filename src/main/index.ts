@@ -1128,6 +1128,7 @@ app.whenReady().then(async () => {
     await pool.query(loops.LOOPS_SCHEMA)
     await pool.query(automations.AUTOMATIONS_SCHEMA)
     await pool.query(designer.DESIGNER_SCHEMA)
+    await designer.splitDesignerChats().catch((e) => console.warn('[designer] split chats:', e.message))
     await pool.query(REPORT_SCHEMA)
     // No agent runs at launch: runs still marked "running" lost theirs (a crash, a forced quit) – they end as stopped
     for (const r of (await pool.query("select distinct workspace_id from pipeline_runs where state->>'status' = 'running'")).rows)

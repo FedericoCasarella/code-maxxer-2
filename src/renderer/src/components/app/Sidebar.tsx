@@ -44,7 +44,9 @@ export function Sidebar({ onCollapse }: { onCollapse: () => void }) {
   const space = useStore((s) => s.space)
   const allProjects = useStore((s) => s.projects)
   const allFolders = useStore((s) => s.folders)
-  const workspaces = useStore((s) => s.workspaces)
+  // The designer's chats (Design mode) stay out of the sidebar: their branch shows with its own Work chat
+  const allWs = useStore((s) => s.workspaces)
+  const workspaces = useMemo(() => allWs.filter((w) => !w.hidden), [allWs])
   // The header's toggle: only the projects with a branch an agent is working on right now
   const [busyOnly, setBusyOnly] = usePersisted('sidebar.busyOnly', false)
   const busy = useMemo(() => new Set(workspaces.filter((w) => w.status === 'running').map((w) => w.projectId)), [workspaces])

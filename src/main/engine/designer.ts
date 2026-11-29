@@ -42,8 +42,7 @@ create table if not exists design_links (
   from_stack text not null references design_stacks(id) on delete cascade, to_stack text not null references design_stacks(id) on delete cascade,
   label text not null default ''
 );
--- Designer chats used to be kept out of the sidebar: they show like every branch now
-update workspaces set hidden=false where hidden;
+alter table design_features add column if not exists branch_workspace_id text;
 create table if not exists design_events (
   id text primary key, feature_id text not null references design_features(id) on delete cascade,
   kind text not null, title text not null, created_at timestamptz not null default now()
@@ -71,12 +70,12 @@ const label = (f: { emoji: string; name: string }) => (f.emoji && !/^(icon|img):
 
 const toFeature = (r: any): DesignFeature => ({
   id: r.id, projectId: r.project_id, name: r.name, emoji: r.emoji, kind: r.kind, status: r.status, createdAt: ms(r.created_at),
-  workspaceId: r.workspace_id, devWorkspaceId: r.dev_workspace_id, provider: r.provider, artifact: r.artifact ?? null, branch: null
+  workspaceId: r.workspace_id, branchWorkspaceId: r.branch_workspace_id ?? null, devWorkspaceId: r.dev_workspace_id, provider: r.provider, artifact: r.artifact ?? null, branch: null
 })
 
 /** The branch really checked out in the feature's folder (git), not the one remembered when it was made */
 async function withBranch(f: DesignFeature): Promise<DesignFeature> {
-  const ws = (f.devWorkspaceId && (await db.workspace(f.devWorkspaceId))) || (f.workspaceId && (await db.workspace(f.workspaceId))) || null
+  const ws = (f.devWorkspaceId && (await db.workspace(f.devWorkspaceId))) || (f.branchWorkspaceId && (await db.workspace(f.branchWorkspaceId))) || null
   if (!ws) return f
   return { ...f, branch: (await currentBranch(ws.worktreePath).catch(() => '')) || ws.branch }
 }
@@ -86,6 +85,30 @@ async function feature(id: string): Promise<DesignFeature> {
   if (!r) throw new Error('Feature not found')
   return toFeature(r)
 }
+/** The designer's chat on a feature's branch: its own row (its own messages), same branch and folder, out of the sidebar */
+async function designerChat(branch: Workspace): Promise<Workspace> {
+  const ws = await db.insertWorkspace({
+    id: randomUUID(), projectId: branch.projectId, name: `Designer · ${branch.name}`, branch: branch.branch, worktreePath: branch.worktreePath, status: 'idle', sessionId: null
+  })
+  return db.setWorkspaceLook(ws.id, { hidden: true })
+}
+
+/**
+ * Features made before the chats were split: their designer talked in the branch's own chat. That chat becomes the
+ * designer's (hidden, messages kept) and the branch gets a fresh Work chat.
+ */
+export async function splitDesignerChats(): Promise<void> {
+  for (const r of (await pool.query('select * from design_features where branch_workspace_id is null and workspace_id is not null')).rows) {
+    const old = await db.workspace(r.workspace_id)
+    if (!old) continue
+    const branch = await db.insertWorkspace({
+      id: randomUUID(), projectId: old.projectId, name: old.name, branch: old.branch, worktreePath: old.worktreePath, status: 'idle', sessionId: null
+    })
+    await db.setWorkspaceLook(old.id, { hidden: true })
+    await pool.query('update design_features set branch_workspace_id=$2 where id=$1', [r.id, branch.id])
+  }
+}
+
 const featureOfWorkspace = async (wsId: string) => {
   const r = (await pool.query('select * from design_features where workspace_id=$1', [wsId])).rows[0]
   return r ? toFeature(r) : null
@@ -109,8 +132,11 @@ export async function create(d: { projectId: string; name: string; emoji: string
   await pool.query('insert into design_features(id, project_id, name, emoji, kind, status, provider) values($1,$2,$3,$4,$5,$6,$7)', [
     id, d.projectId, d.name.trim(), d.emoji, d.kind, d.status, provider
   ])
-  // The designer's chat: a branch of its own, in the sidebar like any other
-  const ws = await wiring.newWorkspace(d.projectId, `Design ${d.name.trim()}`)
+  // The feature's branch, in the sidebar like any other (its Work chat), and the designer's own chat on the same branch:
+  // a second, hidden chat, so the designer's messages stay in Design mode
+  const branch = await wiring.newWorkspace(d.projectId, `Design ${d.name.trim()}`)
+  const ws = await designerChat(branch)
+  await pool.query('update design_features set branch_workspace_id=$2 where id=$1', [id, branch.id])
   await pool.query('update design_features set workspace_id=$2 where id=$1', [id, ws.id])
   await event(id, 'created', 'Feature created')
   changed(id)
@@ -128,10 +154,9 @@ export async function update(id: string, patch: Partial<Pick<DesignFeature, 'nam
 /** Deletes the feature; its branches go only when the user says so (a kept designer chat shows in the sidebar from then on). */
 export async function remove(id: string, opts: { designerBranch?: boolean; devBranch?: boolean } = {}): Promise<void> {
   const f = await feature(id).catch(() => null)
-  if (f?.workspaceId) {
-    if (opts.designerBranch) await wiring?.removeWorkspace(f.workspaceId).catch(() => {})
-    else if (await db.workspace(f.workspaceId)) wiring?.emit({ type: 'workspace', workspace: await db.setWorkspaceLook(f.workspaceId, { hidden: false }) })
-  }
+  // The designer's chat always goes; its branch only when asked
+  if (f?.workspaceId) await db.deleteWorkspace(f.workspaceId).catch(() => {})
+  if (f?.branchWorkspaceId && opts.designerBranch) await wiring?.removeWorkspace(f.branchWorkspaceId).catch(() => {})
   if (f?.devWorkspaceId && opts.devBranch) await wiring?.removeWorkspace(f.devWorkspaceId).catch(() => {})
   await pool.query('delete from design_features where id=$1', [id])
   changed(id)
