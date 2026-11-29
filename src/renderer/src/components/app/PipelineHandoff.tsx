@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
-import { Bot, FileCode2, FilePlus2, GitCommitHorizontal, Globe, OctagonAlert, Search, SquareTerminal, Square } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Bot, ChevronDown, FileCode2, FilePlus2, GitCommitHorizontal, Globe, OctagonAlert, Search, SquareTerminal, Square } from 'lucide-react'
 import type { ModelInfo, NodeTask, PipelineRunState } from '@shared/types'
 import { Marquee } from './Marquee'
 import { cn } from '@/lib/utils'
 import { Button } from '../affect/button'
+import { Accordion } from '../affect/smart-recommendation'
 import { AgentLoop, type LoopArtifact, type LoopBack, type LoopStep } from '../affect/agent-loop'
 import { ROLE_COLOR } from './pages/RoleGlyph'
 import { modelLabel as labelOf, providerOf } from './ModelSelect'
@@ -38,13 +39,21 @@ const TOOL_OF: Record<NodeTask['kind'], { name: string; Icon: typeof Bot }> = {
  * underneath, the browser checks as artifacts, the open issues and Stop under them.
  */
 export function PipelineHandoff({ run }: { run: PipelineRunState }) {
+  // Open while it runs; folds itself away when the run ends (reopen any time).
+  const [folded, setFolded] = useState(!(run.status === 'running' || run.status === 'waiting'))
+  const prevStatus = useRef(run.status)
+  useEffect(() => {
+    if (prevStatus.current === 'running' && run.status !== 'running' && run.status !== 'waiting') setFolded(true)
+    if (prevStatus.current !== 'running' && run.status === 'running') setFolded(false)
+    prevStatus.current = run.status
+  }, [run.status])
   // Running timers tick.
   const [, tick] = useState(0)
   useEffect(() => {
-    if (run.status !== 'running') return
+    if (run.status !== 'running' || folded) return
     const timer = setInterval(() => tick((x) => x + 1), 1000)
     return () => clearInterval(timer)
-  }, [run.status])
+  }, [run.status, folded])
 
   const models = useStore((s) => s.models)
   // The chat it runs in: Stop ends its agent, so the run stops where it is
@@ -61,20 +70,67 @@ export function PipelineHandoff({ run }: { run: PipelineRunState }) {
   const steps = stepsOf(run, models, nodeModel, msOf)
   const loops = loopsOf(run)
   const artifacts = useArtifacts(run)
+  // Artifacts: the first row only, the rest behind "Show more"
+  const [allArts, setAllArts] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  const [perRow, setPerRow] = useState(0)
+  useLayoutEffect(() => {
+    const grid = box.current?.querySelector<HTMLElement>('.ui-alp__arts-grid')
+    if (!grid) return
+    // The loop's own grid: auto-fit columns of at least 118px with 10px gaps
+    const count = () => setPerRow(Math.max(1, Math.floor((grid.clientWidth + 10) / 128)))
+    count()
+    const ro = new ResizeObserver(count)
+    ro.observe(grid)
+    return () => ro.disconnect()
+  }, [folded, artifacts.length > 0])
+  const extra = perRow ? artifacts.length - perRow : 0
   const open = run.issues.filter((i) => !i.resolved && !i.minor).length
 
   return (
+    // The same folding card as before (affectUI Smart Recommendation's accordion): the loop inside, its own title hidden
+    <Accordion
+      className="cm-in"
+      open={!folded}
+      onOpenChange={(o) => setFolded(!o)}
+      title={<Marquee className="min-w-0" delay={300}>{`Pipeline · ${run.name}`}</Marquee>}
+      meta={
+        folded ? (
+          <span className="flex items-center gap-1" aria-hidden="true">
+            {run.nodes.map((nd) => (
+              <span
+                key={nd.id}
+                title={`${nd.label}: ${t(nd.status)}`}
+                className={cn(
+                  'h-1.5 w-4 rounded-full',
+                  nd.status === 'passed' ? 'bg-ok/70' : nd.status === 'failed' ? 'bg-bad/70' : nd.status === 'running' ? 'bg-[#8ab4ff]' : nd.status === 'waiting' ? 'bg-warn/80' : 'bg-white/15'
+                )}
+              />
+            ))}
+            <span className="ml-1.5 text-[11.5px] text-mute">{fmtMs(run.nodes.reduce((a, nd) => a + msOf(nd), 0))}</span>
+          </span>
+        ) : undefined
+      }
+    >
+    <div ref={box}>
     <AgentLoop
-      className="cm-in cm-loop"
+      className="cm-loop"
       title={`Pipeline · ${run.name}`}
       subtitle={run.model ? tiny(labelOf(run.model, models)) : undefined}
       logo={run.model ? <ProviderLogo provider={providerOf(run.model)} size={12} /> : undefined}
       steps={steps}
       loops={loops}
-      artifacts={artifacts}
+      artifacts={allArts || extra <= 0 ? artifacts : artifacts.slice(0, perRow)}
       iteration={run.loops + 1}
       formatTime={fmtMs}
     >
+      {extra > 0 && (
+        <div className="-mt-3 flex justify-center">
+          <Button size="sm" variant="secondary" iconRight={<ChevronDown size={13} className={cn('transition-transform', allArts && 'rotate-180')} />} onClick={() => setAllArts(!allArts)}>
+            {allArts ? t('Show less') : t('Show more')}
+          </Button>
+        </div>
+      )}
       {(run.issues.length > 0 || (live && wsId)) && (
         <div className="flex flex-col gap-2.5">
           {run.issues.length > 0 && (
@@ -112,6 +168,8 @@ export function PipelineHandoff({ run }: { run: PipelineRunState }) {
         </div>
       )}
     </AgentLoop>
+    </div>
+    </Accordion>
   )
 }
 
@@ -134,8 +192,9 @@ function stepsOf(run: PipelineRunState, models: ModelInfo[], nodeModel: (id: str
         label: n.label,
         status: STATUS_OF[n.status],
         agent: { id: `${run.pipelineId}:${n.id}`, name: n.label, color: ROLE_COLOR[n.role] },
-        model: n.role === 'script' ? t('No AI') : n.role === 'gate' ? t('You approve') : m ? tiny(labelOf(m, models)) : undefined,
-        logo: m ? <ProviderLogo provider={providerOf(m)} size={12} /> : undefined,
+        // The run's model is in the header: a step shows its own only when it differs
+        model: n.role === 'script' ? t('No AI') : n.role === 'gate' ? t('You approve') : m && m !== run.model ? tiny(labelOf(m, models)) : undefined,
+        logo: m && m !== run.model ? <ProviderLogo provider={providerOf(m)} size={12} /> : undefined,
         summary: n.status === 'waiting' ? t('Waiting for you') : nowTask?.title ?? (n.note || (n.role === 'script' ? n.command : n.instructions) || undefined),
         time: msOf(n) || undefined,
         tokens: n.tokens || undefined,
@@ -144,7 +203,7 @@ function stepsOf(run: PipelineRunState, models: ModelInfo[], nodeModel: (id: str
     })
 }
 
-/** The fail paths the run took: from a node back to its onFail target, with the times and why. */
+/** The fail paths of the run, taken or not (0×), like the component's demo: from a node back to its onFail target, with the times and why. */
 function loopsOf(run: PipelineRunState): LoopBack[] {
   const ids = new Set(run.nodes.filter((n) => n.status !== 'skipped').map((n) => n.id))
   const handoffs = run.handoffs ?? []
@@ -154,8 +213,6 @@ function loopsOf(run: PipelineRunState): LoopBack[] {
       const hs = handoffs.filter((h) => h.from === n.id && h.to === n.onFail && h.back)
       return { from: n.id, to: n.onFail!, count: hs.length, label: t('Sent back'), reasons: hs.map((h) => h.title).filter(Boolean) as string[] }
     })
-    // Only the times the run really went back
-    .filter((l) => l.count > 0)
 }
 
 /** The browser checks the run made (QA takes at least one), per node, kept after the run: the loop's artifacts. */
