@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, extname, isAbsolute, join } from 'node:path'
 import type { EngineEvent, SendOptions, Workspace } from '@shared/types'
@@ -255,6 +255,8 @@ export async function designerProtocol(wsId: string, worktree: string): Promise<
     'and put it on the board with mcp__cm2__design_board_add (path, title, a description of what to take from it, stack "References", source "reference", url). ' +
     `(4) PREVIEWS: 2–3 screenshots of the feature. ${gen} Put them in stacks named after the screen or the step (e.g. "Empty state", "Editing"); when a later iteration follows from an earlier pile, connect them with mcp__cm2__design_link. ` +
     'Every pile gets a note, like a designer writing on a real board: one short sentence on what it shows or why it matters, in the user\'s language (mcp__cm2__design_stack_note); update it when the pile changes. ' +
+    'IF IMAGE GENERATION FAILS OR IS NOT AVAILABLE: stop there and tell the user, with the error in plain words and what to fix (sign in, connect the provider, pick another one in Settings → Image generation). ' +
+    'NEVER replace generated previews with something else: no HTML mockups, no screenshots of pages you build, no drawings. Wait for the user. ' +
     '(5) ARTIFACT: write the feature up with mcp__cm2__design_artifact: a summary and sections (Goal, User flow, Screens, States and edge cases, Security, Design system, Out of scope) and the ids of the shots that define it. ' +
     'Work mode builds the feature from this artifact alone, so make it complete and precise. Update it whenever the user asks for changes. ' +
     'Answer the user in their language, short.'
@@ -298,6 +300,21 @@ async function stackNamed(featureId: string, title: string): Promise<string> {
 }
 
 /**
+ * A model the signed-in Codex account can use (its own catalog, models_cache.json): the default in the user's config may
+ * not be one (e.g. a model only an API key reaches), and then every run fails before it starts.
+ */
+function codexModel(): string[] {
+  try {
+    const d = JSON.parse(readFileSync(join(homedir(), '.codex', 'models_cache.json'), 'utf8'))
+    const list: any[] = Array.isArray(d) ? d : Array.isArray(d?.models) ? d.models : []
+    const pick = list.find((m) => m?.visibility === 'list' && (m.slug || m.id))
+    return pick ? ['-m', String(pick.slug || pick.id)] : []
+  } catch {
+    return []
+  }
+}
+
+/**
  * GPT image generation through the Codex CLI (the user's ChatGPT sign-in, its image_generation tool): it runs in an
  * empty folder and saves the images there.
  */
@@ -308,7 +325,7 @@ async function generateCodex(f: DesignFeature, prompt: string, count: number, st
   await new Promise<void>((done, fail) => {
     const child = execFile(
       bin('codex'),
-      ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-C', dir,
+      ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-C', dir, ...codexModel(),
         `Generate ${n} image${n > 1 ? 's' : ''} with your image generation tool, landscape 16:10, from this brief:\n\n${prompt}\n\nSave each one in the current folder as a PNG (preview-1.png, preview-2.png, …). Reply only with the file names.`],
       { env: shellEnv(), timeout: 5 * 60_000, maxBuffer: 8 * 1024 * 1024 },
       (err, _out, errOut) => (err ? fail(new Error(String(errOut || err.message).trim().split('\n').pop())) : done())
