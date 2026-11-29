@@ -5,7 +5,7 @@ import { ArrowUp, BrainCircuit, Code, Settings, TriangleAlert, ListChecks, Palet
 import { Popover } from '../affect/popover'
 import { ScheduleDialog } from './ScheduleDialog'
 import type { Attachment, ExecMode, SendOptions, Workspace } from '@shared/types'
-import { actions, useStore } from '@/lib/store'
+import { actions, getState, useStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { DropdownMenu, type DropdownMenuItem } from '../affect/dropdown-menu'
 import { SegmentedControl } from '../affect/segmented-control'
@@ -567,6 +567,13 @@ function MenuRow({ icon, label, kbd, onClick, disabled }: { icon: React.ReactNod
 
 
 /** Plan · Design · Work under the prompt: Design opens Design mode; Plan isn't there yet (a tooltip says so). */
+/** Design from a branch a feature lives on (its branch, or the one it's built on): that feature; elsewhere the list. */
+async function openDesign() {
+  const ws = getState().selectedWs
+  const all = ws ? await window.cm.designer.list().catch(() => []) : []
+  actions.openDesigner(all.find((f) => f.branchWorkspaceId === ws || f.devWorkspaceId === ws)?.id ?? null)
+}
+
 function ModeSelect({ value }: { value: 'design' | 'work' }) {
   const box = useRef<HTMLDivElement>(null)
   const [plan, setPlan] = useState<{ left: number; width: number; height: number } | null>(null)
@@ -580,7 +587,7 @@ function ModeSelect({ value }: { value: 'design' | 'work' }) {
       <SegmentedControl
         size="sm"
         value={value}
-        onChange={(v) => (v === value ? undefined : v === 'design' ? actions.openDesigner(null) : actions.backToWork())}
+        onChange={(v) => (v === value ? undefined : v === 'design' ? void openDesign() : actions.backToWork())}
         aria-label={t('Mode')}
         options={[
           // Mode names, the same in every language
