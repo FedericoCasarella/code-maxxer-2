@@ -316,7 +316,7 @@ function ShotCard({ shot, onOpen, withText }: { shot: DesignShot; onOpen?: () =>
       <button
         type="button"
         onClick={onOpen}
-        className={cn('block overflow-hidden rounded-xl border border-line-strong bg-raised shadow-[0_8px_24px_rgba(0,0,0,.35)]', onOpen && 'hover:border-white/25')}
+        className={cn('block cursor-pointer overflow-hidden rounded-xl border border-line-strong bg-raised shadow-[0_8px_24px_rgba(0,0,0,.35)]', onOpen && 'hover:border-white/25')}
         style={{ width: CARD_W, height: CARD_H }}
       >
         {src ? <img src={src} alt={shot.title} className="size-full object-cover object-top" draggable={false} /> : <div className="size-full animate-pulse bg-white/[.04]" />}
