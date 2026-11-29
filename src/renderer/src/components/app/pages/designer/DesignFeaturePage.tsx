@@ -12,7 +12,7 @@ import { EmptyState } from '../../../affect/empty-state'
 import { AgentTrail, type TrailStep } from '../../../affect/agent-trail'
 import { Chat } from '../../Center'
 import { Marquee } from '../../Marquee'
-import { OpenAIGlyph } from '../../Logos'
+import { HiggsfieldSquare, OpenAIGlyph } from '../../Logos'
 import { Board } from './Board'
 import { GradientFloor } from '../../../affect/gradient-floor'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../../affect/resizable'
@@ -195,7 +195,7 @@ function ProviderPick({ f }: { f: DesignFeature }) {
         id: p.id,
         name: p.label,
         description: t(p.id === 'gpt' ? 'OpenAI image generation' : 'Through its MCP server'),
-        icon: p.id === 'gpt' ? <OpenAIGlyph size={14} /> : <ImageIcon size={14} />
+        icon: p.id === 'gpt' ? <OpenAIGlyph size={14} /> : <HiggsfieldSquare size={16} />
       }))}
       value={f.provider}
       onChange={(id) => void window.cm.designer.update(f.id, { provider: id as ImageProvider })}
