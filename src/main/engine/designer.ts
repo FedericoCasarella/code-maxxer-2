@@ -8,6 +8,7 @@ import type { DesignArtifact, DesignBoard, DesignEvent, DesignEventKind, DesignF
 import { db, pool } from '../db'
 import { decrypt, encrypt } from '../recon/secrets'
 import { readManifest } from './design'
+import { currentBranch } from './git'
 import { listModels } from './models'
 import { bin, shellEnv } from './bins'
 import * as higgsfield from './higgsfieldAuth'
@@ -68,8 +69,15 @@ const label = (f: { emoji: string; name: string }) => (f.emoji && !/^(icon|img):
 
 const toFeature = (r: any): DesignFeature => ({
   id: r.id, projectId: r.project_id, name: r.name, emoji: r.emoji, kind: r.kind, status: r.status, createdAt: ms(r.created_at),
-  workspaceId: r.workspace_id, devWorkspaceId: r.dev_workspace_id, provider: r.provider, artifact: r.artifact ?? null
+  workspaceId: r.workspace_id, devWorkspaceId: r.dev_workspace_id, provider: r.provider, artifact: r.artifact ?? null, branch: null
 })
+
+/** The branch really checked out in the feature's folder (git), not the one remembered when it was made */
+async function withBranch(f: DesignFeature): Promise<DesignFeature> {
+  const ws = (f.devWorkspaceId && (await db.workspace(f.devWorkspaceId))) || (f.workspaceId && (await db.workspace(f.workspaceId))) || null
+  if (!ws) return f
+  return { ...f, branch: (await currentBranch(ws.worktreePath).catch(() => '')) || ws.branch }
+}
 
 async function feature(id: string): Promise<DesignFeature> {
   const r = (await pool.query('select * from design_features where id=$1', [id])).rows[0]
@@ -89,7 +97,7 @@ async function event(featureId: string, kind: DesignEventKind, title: string) {
 
 export async function list(projectId?: string | null): Promise<DesignFeature[]> {
   const r = await pool.query('select * from design_features where ($1::text is null or project_id=$1) order by created_at desc', [projectId ?? null])
-  return r.rows.map(toFeature)
+  return Promise.all(r.rows.map((x) => withBranch(toFeature(x))))
 }
 
 export async function create(d: { projectId: string; name: string; emoji: string; kind: DesignKind; status: DesignStatus }): Promise<DesignFeature> {

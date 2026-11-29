@@ -18,6 +18,8 @@ export type DesignFeature = {
   devWorkspaceId: string | null
   provider: ImageProvider
   artifact: DesignArtifact | null
+  /** The git branch checked out right now in its folder: the build branch's once developed, else the designer chat's */
+  branch: string | null
 }
 
 /** What the designer agent hands to Work mode: the feature in words, and the screenshots that show it. */

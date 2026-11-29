@@ -102,13 +102,13 @@ export function DesignerPage({ leftCollapsed, onExpandLeft }: { leftCollapsed: b
                 },
                 {
                   // Its branch: fuchsia once it's being built, like in the sidebar
-                  id: 'branch', label: t('Branch'), icon: <GitBranch />, filter: 'options', value: (f) => branchOf(f)?.branch ?? '',
+                  id: 'branch', label: t('Branch'), icon: <GitBranch />, filter: 'options', value: (f) => f.branch ?? '',
                   render: (f) => {
                     const w = branchOf(f)
-                    return w ? (
+                    return f.branch ? (
                       <span className="flex min-w-0 items-center gap-1.5">
-                        <GitBranch size={12} className="shrink-0" style={{ color: w.color ?? undefined }} />
-                        <Marquee className="min-w-0 font-mono text-[12px] text-dim" delay={300} hoverTarget=".design-row">{w.branch}</Marquee>
+                        <GitBranch size={12} className="shrink-0" style={{ color: w?.color ?? undefined }} />
+                        <Marquee className="min-w-0 font-mono text-[12px] text-dim" delay={300} hoverTarget=".design-row">{f.branch}</Marquee>
                       </span>
                     ) : (
                       <span className="text-mute">—</span>
