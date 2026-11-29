@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react'
-import { ChevronDown, Circle, CircleCheck, CircleX, GitCommitHorizontal, Rocket } from 'lucide-react'
+import { ChevronDown, GitCommitHorizontal, Rocket } from 'lucide-react'
 import type { Deploy } from '@shared/recon'
 import { t } from '@/lib/i18n'
-import { Accordion } from '../affect/smart-recommendation'
-import { Badge } from '../affect/badge'
-import { Spinner } from '../affect/spinner'
+import { RunTransit } from '../affect/run-transit'
+import { actions } from '@/lib/store'
 import { Marquee } from './Marquee'
 import { cn, timeAgoLabel } from '@/lib/utils'
 
@@ -64,57 +63,31 @@ export function DeployTracker({ id }: { id: string }) {
   }, [running])
   if (!d) return null
 
-  const total = (d.finished_at ? Date.parse(d.finished_at) : Date.now()) - Date.parse(d.started_at)
+  const took = (d.finished_at ? Date.parse(d.finished_at) : Date.now()) - Date.parse(d.started_at)
   const done = d.steps.filter((s) => s.status === 'success' || s.status === 'skipped').length
   // A step that counts its work (an upload's files) fills its share of the bar as it goes
   const partial = d.steps.reduce((n, s) => n + (s.status === 'running' && s.progress?.total ? s.progress.done / s.progress.total : 0), 0)
-  const tone = d.status === 'success' ? 'success' : d.status === 'failed' || d.status === 'rolled_back' ? 'danger' : running ? 'info' : 'neutral'
+  // Time left: the environment's earlier deploys that went live, on average, less what this one took so far
+  const past = history.filter((x) => x.status === 'success' && x.finished_at).map((x) => Date.parse(x.finished_at!) - Date.parse(x.started_at))
+  const eta = past.length ? Math.max(0, past.reduce((a, b) => a + b, 0) / past.length - took) : undefined
+  const now = d.steps.find((s) => s.status === 'running')
   return (
     <div className="cm-in">
-      {/* The same folding card as the pipeline and the model change */}
-      <Accordion
-        defaultOpen
-        icon={<Rocket size={15} className="shrink-0 text-accent" />}
-        title={
-          <span className="flex min-w-0 items-center gap-2">
-            <span className="shrink-0">{t('Deploy #{n} on {env}', { n: d.number, env: d.env_name })}</span>
-            <Badge tone={tone} dot live={running}>{t(STATUS[d.status])}</Badge>
-          </span>
-        }
-        meta={
-          <span className="flex items-center gap-2 text-[11.5px] tabular-nums text-mute">
-            {/* How far it got, in the header so it shows when the card is folded too */}
-            <span className="h-1.5 w-20 overflow-hidden rounded-full bg-white/[.08]" role="progressbar" aria-valuemin={0} aria-valuemax={d.steps.length} aria-valuenow={done}>
-              <span
-                className={cn('block h-full rounded-full transition-[width] duration-500 ease-out', d.status === 'failed' || d.status === 'rolled_back' ? 'bg-bad' : d.status === 'success' ? 'bg-ok' : 'bg-ink')}
-                style={{ width: `${d.steps.length ? Math.round(((done + partial) / d.steps.length) * 100) : 0}%` }}
-              />
-            </span>
-            <span>{done}/{d.steps.length}</span>
-            <span>{secs(total)}</span>
-          </span>
-        }
-      >
-        <div className="flex flex-col gap-0.5 px-2 pb-1">
-          {d.error && <div className="selectable mb-1 rounded-lg bg-bad/10 px-2.5 py-1.5 text-[12px] text-bad">{d.error}</div>}
-          {d.steps.map((s) => (
-            <div key={s.idx} className="flex items-center gap-2.5 py-1.5 text-[13px]">
-              {s.status === 'success' ? (
-                <CircleCheck size={16} className="shrink-0 text-ok" />
-              ) : s.status === 'running' ? (
-                <Spinner size={14} />
-              ) : s.status === 'failed' ? (
-                <CircleX size={16} className="shrink-0 text-bad" />
-              ) : (
-                <Circle size={16} className="shrink-0 text-mute" />
-              )}
-              <span className={cn('min-w-0 flex-1 truncate', s.status === 'running' ? 'font-medium text-ink' : s.status === 'skipped' ? 'text-mute line-through' : 'text-dim')}>{s.name}</span>
-              {s.progress && s.status === 'running' && <span className="shrink-0 text-[11.5px] tabular-nums text-mute">{t('{done}/{total} files', { done: s.progress.done, total: s.progress.total })}</span>}
-              {s.ms != null && <span className="shrink-0 text-[11.5px] tabular-nums text-mute">{secs(s.ms)}</span>}
-            </div>
-          ))}
-        </div>
-      </Accordion>
+      {/* affectUI Run Transit: the code on its way from the branch to the server */}
+      <RunTransit
+        title={t('Deploy #{n} on {env}', { n: d.number, env: d.env_name })}
+        icon={<Rocket size={15} />}
+        from={{ code: d.commit_sha?.slice(0, 7) || d.ref, label: d.commit_message ?? d.ref }}
+        to={{ code: d.env_name, label: now ? `${now.name}${now.progress?.total ? ` · ${t('{done}/{total} files', { done: now.progress.done, total: now.progress.total })}` : ''}` : t(STATUS[d.status]) }}
+        progress={d.steps.length ? (done + partial) / d.steps.length : 0}
+        status={d.status === 'success' ? 'done' : running ? 'running' : 'failed'}
+        eta={eta}
+        took={took}
+        agent={{ id: d.env_id, name: t(BY[d.trigger] ?? d.trigger) }}
+        actionLabel={t('Open')}
+        onAction={() => actions.openReconCicd()}
+      />
+      {d.error && <div className="selectable mt-1.5 rounded-lg bg-bad/10 px-2.5 py-1.5 text-[12px] text-bad">{d.error}</div>}
       <div className="mt-1.5 flex items-center gap-3 px-1 text-[12px] text-mute">
         {history.length > 0 && (
           <button onClick={() => setShowHistory((o) => !o)} aria-expanded={showHistory} className="flex items-center gap-1 hover:text-ink">

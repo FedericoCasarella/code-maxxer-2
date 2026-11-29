@@ -11,6 +11,7 @@ import { EmptyState } from '../affect/empty-state'
 import { StatCard } from '../affect/stat-card'
 import { KpiChart } from '../affect/kpi-chart'
 import { TrendChart } from '../affect/trend-chart'
+import { AgentTimeSplit } from '../affect/agent-time-split'
 import { Marquee } from './Marquee'
 import { t } from '@/lib/i18n'
 
@@ -75,12 +76,12 @@ export function ReportPanel({ workspaceId }: { workspaceId: string | null }) {
           ]}
         />
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto pb-6">{report ? <Body r={report} /> : <LoadingSkeleton />}</div>
+      <div className="min-h-0 flex-1 overflow-y-auto pb-6">{report ? <Body r={report} live={/(^|,)running(,|$)/.test(runKey)} /> : <LoadingSkeleton />}</div>
     </div>
   )
 }
 
-function Body({ r }: { r: ProjectReport }) {
+function Body({ r, live }: { r: ProjectReport; live: boolean }) {
   const names = useMemo(() => r.agents.map((a) => a.name), [r.agents])
   const color = (name: string) => SHADES[Math.max(0, names.indexOf(name)) % SHADES.length]
   const agentMin = r.agentMs / 60_000
@@ -127,8 +128,19 @@ function Body({ r }: { r: ProjectReport }) {
         />
       </div>
 
+      {/* Where the agents' time went: one part per agent */}
+      <div className="px-2">
+        <AgentTimeSplit
+          title={t('Agent time')}
+          live={live}
+          slices={r.agents.filter((a) => a.ms > 0).map((a) => ({ id: a.name, label: a.name, ms: a.ms }))}
+          formatDuration={(ms) => fmtMin(ms / 60_000)}
+        />
+      </div>
+
       <div className="px-2">
         <KpiChart
+          className="cm-full"
           title={unit === 'week' ? t('Work per week') : t('Work per day')}
           value={fmtMin(agentMin)}
           labels={r.days.map((d) => d.label)}

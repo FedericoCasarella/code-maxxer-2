@@ -25,6 +25,8 @@ import { Marquee } from '../Marquee'
 import { ProviderLogo } from '../Logos'
 import { modelLabel, providerOf } from '../ModelSelect'
 import { AutomationDialog, STEP_ICON } from './AutomationDialog'
+import { ToolActivity } from '../../affect/tool-activity'
+import { SegmentedControl } from '../../affect/segmented-control'
 import {
   STATUS_DOT, STATUS_TONE, absolute, ago, blankDraft, duration, fromTemplate, graceLabel, nextRunLabel, projectLabel, repeatsLabel, statusLabel,
   stepKindLabel, timeoutLabel, triggerSummary, usd
@@ -62,16 +64,20 @@ export function AutomationsPage({ leftCollapsed, onExpandLeft }: Props) {
   const [editing, setEditing] = useState<Editing | null>(null)
   const [toDelete, setToDelete] = useState<Automation | null>(null)
   const [run, setRun] = useState<AutomationRun | null>(null)
+  // How many times each automation ran, day by day, over the chosen stretch
+  const [span, setSpan] = usePersisted<'7' | '30' | '90'>('automations.span', '30')
+  const [times, setTimes] = useState<{ automationId: string; at: number }[]>([])
 
   // If the engine can't answer, the page simply shows no automations.
   const load = () => {
     void window.cm.automations.list().then(setItems, () => setItems((x) => x ?? []))
     void window.cm.automations.runs(undefined, 200).then(setRuns, () => {})
+    void window.cm.automations.runTimes(Number(span)).then(setTimes, () => {})
   }
   useEffect(() => {
     load()
     return window.cm.onEvent((e) => e.type === 'automations' && load())
-  }, [])
+  }, [span])
 
   const list = items ?? []
   const current = list.find((a) => a.id === open) ?? null
@@ -188,7 +194,7 @@ export function AutomationsPage({ leftCollapsed, onExpandLeft }: Props) {
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className={cn('px-6 py-5', current ? 'mx-auto max-w-[1200px]' : '')}>
           {current ? (
-            <Detail key={current.id} a={current} project={projects.find((p) => p.id === current.projectId)} runs={runs.filter((r) => r.automationId === current.id)} onOpenRun={setRun} />
+            <Detail key={current.id} a={current} project={projects.find((p) => p.id === current.projectId)} runs={runs.filter((r) => r.automationId === current.id)} onOpenRun={setRun} daily={<DailyRuns a={current} times={times.filter((x) => x.automationId === current.id)} span={span} setSpan={setSpan} />} />
           ) : items !== null && list.length === 0 && tab === 'automations' ? (
             <Empty onCreate={() => create()} onTemplate={(id) => create(fromTemplate(TEMPLATES.find((x) => x.id === id)!, picked ?? '', workspaces))} />
           ) : (
@@ -405,7 +411,7 @@ function Panel({ title, action, children, className }: { title: ReactNode; actio
 }
 
 /** One automation: what it does, when, where, and how its runs went. */
-function Detail({ a, project, runs, onOpenRun }: { a: Automation; project: Project | undefined; runs: AutomationRun[]; onOpenRun: (r: AutomationRun) => void }) {
+function Detail({ a, project, runs, onOpenRun, daily }: { a: Automation; project: Project | undefined; runs: AutomationRun[]; onOpenRun: (r: AutomationRun) => void; daily: ReactNode }) {
   const workspaces = useStore((s) => s.workspaces)
   const models = useStore((s) => s.models)
   const pipelines = useStore((s) => s.pipelines)
@@ -439,6 +445,7 @@ function Detail({ a, project, runs, onOpenRun }: { a: Automation; project: Proje
 
       <div className="mt-5 grid grid-cols-[minmax(0,1fr)_300px] items-start gap-4">
         <div className="flex min-w-0 flex-col gap-4">
+          {daily}
           <Panel title={lead ? t('Prompt') : t('Steps')} action={lead && <CopyButton text={lead.text} />}>
             {lead && <p className="selectable whitespace-pre-wrap font-mono text-[12.5px] leading-5 text-ink/90">{lead.text}</p>}
             {others.length > 0 && (
@@ -656,5 +663,45 @@ function TabBtn({ active, onClick, label, count }: { active: boolean; onClick: (
       <span className="text-[11.5px] tabular-nums text-mute">{count}</span>
       {active && <span className="absolute inset-x-0 -bottom-px h-[2px] rounded-full bg-ink" />}
     </button>
+  )
+}
+
+/** How many times this automation ran each day over the last 7, 30 or 90 days: affectUI Tool Activity. */
+function DailyRuns({ a, times, span, setSpan }: { a: Automation; times: { automationId: string; at: number }[]; span: '7' | '30' | '90'; setSpan: (v: '7' | '30' | '90') => void }) {
+  const n = Number(span)
+  const days = useMemo(() => {
+    const key = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+    const out: { key: string; label: string; counts: Record<string, number> }[] = []
+    for (let i = n - 1; i >= 0; i--) {
+      const d = new Date()
+      d.setHours(0, 0, 0, 0)
+      d.setDate(d.getDate() - i)
+      out.push({ key: key(d), label: `${d.getDate()}/${d.getMonth() + 1}`, counts: {} })
+    }
+    const at = new Map(out.map((d) => [d.key, d]))
+    for (const r of times) {
+      const day = at.get(key(new Date(r.at)))
+      if (day) day.counts[r.automationId] = (day.counts[r.automationId] ?? 0) + 1
+    }
+    return out
+  }, [times, n])
+  const tools = [{ id: a.id, name: a.name }]
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex justify-end">
+        <SegmentedControl
+          size="sm"
+          value={span}
+          onChange={(v) => setSpan(v as '7' | '30' | '90')}
+          aria-label={t('Period')}
+          options={[
+            { value: '7', label: t('7 days') },
+            { value: '30', label: t('30 days') },
+            { value: '90', label: t('90 days') }
+          ]}
+        />
+      </div>
+      <ToolActivity title={t('Runs per day')} icon={<CalendarClock size={15} />} unit={t('runs')} tools={tools} days={days.map(({ label, counts }) => ({ label, counts }))} />
+    </div>
   )
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Activity, Rocket } from 'lucide-react'
-import type { ActiveJob } from '@shared/types'
+import type { ActiveJob, PipelineRunState } from '@shared/types'
 import { actions, getState, useStore } from '@/lib/store'
 import { EmptyState } from '../affect/empty-state'
 import { AgentMonitor, type AgentMonitorProps, type AgentRunStep, type AgentStepKind } from '../affect/agent-monitor'
@@ -9,6 +9,9 @@ import { loadPrefs } from './Composer'
 import { toolLabel } from './Timeline'
 import { ProviderLogo } from './Logos'
 import { Badge } from '../affect/badge'
+import { Button } from '../affect/button'
+import { HandoffRelay, type RelayAgent, type RelayEvent } from '../affect/handoff-relay'
+import { ROLE_COLOR } from './pages/RoleGlyph'
 import { modelLabel, providerOf } from './ModelSelect'
 import { t } from '@/lib/i18n'
 
@@ -44,7 +47,7 @@ async function fallbackJobs(): Promise<ActiveJob[]> {
   return jobs
 }
 
-type Monitor = { job: ActiveJob; props: AgentMonitorProps }
+type Monitor = { job: ActiveJob; props: AgentMonitorProps; run?: PipelineRunState }
 
 /** What a pipeline node's agent is doing, in plain words */
 const ROLE_DOING: Record<string, string> = {
@@ -129,6 +132,7 @@ async function monitorsOf(jobs: ActiveJob[]): Promise<Monitor[]> {
       if (run && (run.status === 'running' || run.status === 'waiting')) {
         return {
           job,
+          run,
           props: {
             ...base,
             state: run.status === 'waiting' ? 'waiting' : 'running',
@@ -245,8 +249,18 @@ export function JobsPanel() {
     )
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
-      {[...(jobs ?? []), ...leaving].map(({ job, props }) => (
+      {[...(jobs ?? []), ...leaving].map(({ job, props, run }) => (
         <div key={job.id} className="cm-job-wrap" data-leaving={leaving.some((x) => x.job.id === job.id) ? '' : undefined}>
+        {run ? (
+          <PipelineRelay
+            run={run}
+            title={props.agent?.name ?? run.name}
+            task={props.brief}
+            since={props.since}
+            onOpen={() => open(job)}
+            onStop={job.workspaceId ? () => void window.cm.stop(job.workspaceId!) : undefined}
+          />
+        ) : (
         <AgentMonitor
           {...props}
           className="cm-in cm-job"
@@ -255,8 +269,60 @@ export function JobsPanel() {
             job.workspaceId ? () => void window.cm.stop(job.workspaceId!) : job.kind === 'deploy' ? () => void window.cm.recon.cancelDeploy(job.id.replace(/^deploy:/, '')) : undefined
           }
         />
+        )}
         </div>
       ))}
+    </div>
+  )
+}
+
+/** A pipeline at work as an affectUI Handoff Relay: its nodes pass the baton, driven by the run's own clock. */
+function PipelineRelay({ run, title, task, since, onOpen, onStop }: { run: PipelineRunState; title: string; task?: string; since?: number; onOpen: () => void; onStop?: () => void }) {
+  const st = getState()
+  const nodes = run.nodes.filter((n) => n.status !== 'skipped')
+  // When the run started: its first handoff, task or node start, else when its turn began
+  const start = Math.min(
+    ...[...(run.handoffs ?? []).map((h) => h.at), ...nodes.flatMap((n) => [n.since ?? Infinity, ...(n.tasks ?? []).map((x) => x.startedAt)])].filter((x) => Number.isFinite(x)),
+    since ?? Date.now()
+  )
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  const agents: RelayAgent[] = nodes.map((n) => {
+    const doing = [...(n.tasks ?? [])].reverse().find((x) => x.status === 'running')?.title
+    const model = n.model || run.model
+    return {
+      id: n.id,
+      name: n.label,
+      role: st.agents.find((a) => a.id === n.agentId)?.name,
+      doing: doing ?? t(ROLE_DOING[n.role] ?? n.label),
+      color: ROLE_COLOR[n.role],
+      model: model && n.role !== 'script' && n.role !== 'gate' ? modelLabel(model, st.models).replace(/^Claude /, '') : undefined
+    }
+  })
+  const ids = new Set(nodes.map((n) => n.id))
+  const events: RelayEvent[] = [
+    ...(nodes[0] ? [{ at: 0, agent: nodes[0].id, text: t('Run started') }] : []),
+    ...nodes.flatMap((n) => (n.tasks ?? []).map((x) => ({ at: x.startedAt - start, agent: n.id, text: x.title }))),
+    ...(run.handoffs ?? []).filter((h) => ids.has(h.from) && ids.has(h.to)).map((h) => ({ at: h.at - start, agent: h.from, to: h.to, text: h.title || (h.back ? t('Sent back') : t('Passed')) }))
+  ]
+    .filter((e) => e.at >= 0)
+    .sort((a, b) => a.at - b.at)
+  return (
+    <div className="cm-in flex flex-col gap-2">
+      <HandoffRelay title={title} task={task} agents={agents} events={events} time={Math.max(0, now - start)} />
+      <div className="flex justify-end gap-2">
+        {onStop && (
+          <Button size="sm" variant="secondary" onClick={onStop}>
+            {t('Stop')}
+          </Button>
+        )}
+        <Button size="sm" variant="secondary" onClick={onOpen}>
+          {t('Open chat')}
+        </Button>
+      </div>
     </div>
   )
 }

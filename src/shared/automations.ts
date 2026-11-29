@@ -69,6 +69,8 @@ export type AutomationDraft = Pick<Automation, 'projectId' | 'name' | 'enabled' 
 export type AutomationsApi = {
   list(): Promise<Automation[]>
   runs(automationId?: string, limit?: number): Promise<AutomationRun[]>
+  /** When each run of the last `days` days started, per automation */
+  runTimes(days: number): Promise<{ automationId: string; at: number }[]>
   save(draft: AutomationDraft, id?: string): Promise<Automation>
   setEnabled(id: string, enabled: boolean): Promise<void>
   remove(id: string): Promise<void>

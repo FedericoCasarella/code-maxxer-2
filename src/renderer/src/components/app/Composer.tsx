@@ -122,6 +122,16 @@ export function Composer({ ws, autoFocus, onSent }: { ws: Workspace | null; auto
     })
   })
   const [flash, setFlash] = useState(false)
+  // While dictating, the keys the Voice Capture panel shows: ⌥ Space ends it, Esc cancels
+  useEffect(() => {
+    if (!dict.active) return
+    const on = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') (e.preventDefault(), dict.cancel())
+      else if (e.code === 'Space' && e.altKey) (e.preventDefault(), dict.commit())
+    }
+    window.addEventListener('keydown', on, true)
+    return () => window.removeEventListener('keydown', on, true)
+  }, [dict.active])
   useEffect(() => {
     if (!flash) return
     const id = setTimeout(() => setFlash(false), 400)
