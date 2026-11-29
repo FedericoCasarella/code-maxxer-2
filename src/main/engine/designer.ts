@@ -90,7 +90,10 @@ async function designerChat(branch: Workspace): Promise<Workspace> {
   const ws = await db.insertWorkspace({
     id: randomUUID(), projectId: branch.projectId, name: `Designer · ${branch.name}`, branch: branch.branch, worktreePath: branch.worktreePath, status: 'idle', sessionId: null
   })
-  return db.setWorkspaceLook(ws.id, { hidden: true })
+  const hidden = await db.setWorkspaceLook(ws.id, { hidden: true })
+  // The app learns of it like of any branch, or its prompt finds no chat to write in
+  wiring?.emit({ type: 'workspace', workspace: hidden })
+  return hidden
 }
 
 /**
