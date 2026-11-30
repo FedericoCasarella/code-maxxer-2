@@ -684,9 +684,7 @@ function WorkspaceCard({ ws, selected, className, ...rest }: { ws: Workspace; se
           : 'border-line bg-white/[.015] hover:border-line-strong hover:bg-white/[.03]'
       )}
     >
-      {running && <span className="absolute inset-y-0 left-0 w-[2px] bg-accent" style={{ animation: 'cm-pulse 1.4s ease-in-out infinite', ...(ws.color ? { background: ws.color } : {}) }} />}
-      {/* A feature built from Design mode: its color on the left edge */}
-      {ws.color && !running && <span className="absolute inset-y-0 left-0 w-[2px]" style={{ background: ws.color }} />}
+      {running && <span className="absolute inset-y-0 left-0 w-[2px] bg-accent" style={{ animation: 'cm-pulse 1.4s ease-in-out infinite' }} />}
       <div className="flex items-center gap-1.5">
         <GitBranch size={12} className={selected ? 'text-ink' : 'text-mute'} style={ws.color ? { color: ws.color } : undefined} />
         <Marquee className={cn('min-w-0 flex-1 font-mono text-[11.5px]', selected ? 'text-ink' : 'text-dim')} delay={300}>{ws.branch}</Marquee>
