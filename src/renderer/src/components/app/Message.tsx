@@ -29,7 +29,7 @@ import { Shot, ShotDialog, ShotGallery } from './Shot'
 import { Button } from '../affect/button'
 import { NoteTray } from '../affect/decision-inbox'
 import { Accordion } from '../affect/smart-recommendation'
-import { t } from '@/lib/i18n'
+import { locale, t } from '@/lib/i18n'
 
 /** What the user attached: images as thumbnails that open large (with the others a step away), files as chips. */
 export function SentAttachments({ list, className }: { list: Attachment[]; className?: string }) {
@@ -179,12 +179,12 @@ export const MessageView = memo(function MessageView({ m }: { m: Message }) {
         <div className="-mt-3 grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,margin,opacity] duration-200 ease-out focus-within:mt-0 focus-within:grid-rows-[1fr] focus-within:opacity-100 group-hover/msg:mt-0 group-hover/msg:grid-rows-[1fr] group-hover/msg:opacity-100 motion-reduce:transition-none">
           <div className="-ml-1.5 flex min-h-0 min-w-0 items-center justify-between gap-3 overflow-hidden text-[11.5px] text-mute">
             <MessageActions text={text} actions={['copy']} quiet />
-          {m.tokens && (
-            <span className="shrink-0 whitespace-nowrap tabular-nums">
-              {t('{in} in · {out} out', { in: fmt(m.tokens.input + m.tokens.cacheRead), out: fmt(m.tokens.output) })}
-              {m.tokens.cacheRead > 0 && ` · ${t('{n}% cached', { n: Math.round((m.tokens.cacheRead / Math.max(1, m.tokens.input + m.tokens.cacheRead)) * 100) })}`}
-            </span>
-          )}
+          <span className="shrink-0 whitespace-nowrap tabular-nums">
+            {m.tokens && t('{in} in · {out} out', { in: fmt(m.tokens.input + m.tokens.cacheRead), out: fmt(m.tokens.output) })}
+            {m.tokens && m.tokens.cacheRead > 0 && ` · ${t('{n}% cached', { n: Math.round((m.tokens.cacheRead / Math.max(1, m.tokens.input + m.tokens.cacheRead)) * 100) })}`}
+            {m.tokens && ' · '}
+            {new Date(m.at).toLocaleString(locale(), { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+          </span>
           </div>
         </div>
       )}
