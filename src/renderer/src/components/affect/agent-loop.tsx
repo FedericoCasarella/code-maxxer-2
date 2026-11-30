@@ -570,10 +570,13 @@ export function AgentLoop({ steps, loops = [], artifacts = [], title = "Agent lo
   const [longText, setLongText] = useState(false);
   const textRef = useRef<HTMLParagraphElement>(null);
   useEffect(() => setFullText(false), [open?.id]);
+  // Measured after every render: the card opens in the top layer, so the cut shows only once it is there
   useLayoutEffect(() => {
     const p = textRef.current;
-    if (p && !fullText) setLongText(p.scrollHeight > p.clientHeight + 1);
-  }, [openStep?.s.summary, fullText]);
+    if (!p || fullText) return;
+    const cut = p.scrollHeight > p.clientHeight + 1;
+    if (cut !== longText) setLongText(cut);
+  });
   const openArc = open?.kind === "loop" ? layout.arcs.find((a) => a.id === open.id) : undefined;
   const openArt = open?.kind === "art" ? artifacts.find((a) => a.id === open.id) : undefined;
   const toggle = (kind: "step" | "loop" | "art", id: string, el: HTMLElement, kb: boolean, item: Parameters<NonNullable<AgentLoopProps["onSelect"]>>[0]) => {
@@ -837,7 +840,7 @@ export function AgentLoop({ steps, loops = [], artifacts = [], title = "Agent lo
           ) : null}
           {openStep.s.summary ? (
             <div>
-              <p ref={textRef} className="ui-alp__card-text" data-full={fullText || undefined} dir="auto">
+              <p ref={textRef} className="ui-alp__card-text" style={fullText ? { display: "block", WebkitLineClamp: "unset", maxHeight: 240, overflowY: "auto" } : undefined} dir="auto">
                 {openStep.s.summary}
               </p>
               {longText || fullText ? (
@@ -1167,8 +1170,6 @@ const css = /* css */ `
 .ui-alp__card-who { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--ui-alp-ink); }
 .ui-alp__card-who > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ui-alp__card-text { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-/* code-maxxer: the whole description, scrolling inside the card when very long */
-.ui-alp__card-text[data-full] { display: block; max-height: 240px; overflow-y: auto; }
 .ui-alp__card-more { margin: 4px 0 0 -8px; }
 .ui-alp__card-muted { min-width: 0; overflow: hidden; color: var(--ui-alp-muted); white-space: nowrap; text-overflow: ellipsis; }
 .ui-alp__card-route { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--ui-alp-muted); }
