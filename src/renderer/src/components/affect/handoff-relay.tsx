@@ -70,6 +70,8 @@ export type HandoffRelayProps = {
   onFinish?: () => void;
   /** Formats the cost – defaults to dollars, e.g. "$0.42" */
   formatCost?: (amount: number) => string;
+  /** code-maxxer: buttons on the tray next to the status, when the run is driven by `time` */
+  actions?: { label: string; onClick: () => void }[];
   className?: string;
 };
 
@@ -240,6 +242,7 @@ export function HandoffRelay({
   onHandoff,
   onFinish,
   formatCost = dollars,
+  actions,
   className,
 }: HandoffRelayProps) {
   const controlled = time !== undefined;
@@ -745,6 +748,15 @@ export function HandoffRelay({
             </button>
           </span>
         )}
+        {controlled && actions && actions.length > 0 && (
+          <span className="ui-hr__controls">
+            {actions.map((a) => (
+              <button key={a.label} type="button" className="ui-hr__btn ui-hr__btn--text" onClick={a.onClick}>
+                {a.label}
+              </button>
+            ))}
+          </span>
+        )}
       </footer>
 
 
@@ -927,6 +939,7 @@ const css = /* css */ `
 .ui-hr__icon-btn:disabled { opacity: 0.4; }
 .ui-hr__btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px 0 10px; border-radius: 999px; background: var(--aui-surface, var(--ui-hr-card)); box-shadow: var(--ui-hr-edge); font-size: 13px; font-weight: 500; color: var(--ui-hr-strong); transition: box-shadow 160ms ease; }
 .ui-hr__btn svg { color: var(--ui-hr-muted); }
+.ui-hr__btn--text { padding: 0 14px; }
 .ui-hr__btn:hover { box-shadow: var(--ui-hr-pop); }
 .ui-hr__btn:active, .ui-hr__icon-btn:active { transform: scale(0.97); }
 

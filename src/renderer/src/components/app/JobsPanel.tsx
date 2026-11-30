@@ -9,7 +9,6 @@ import { loadPrefs } from './Composer'
 import { toolLabel } from './Timeline'
 import { ProviderLogo } from './Logos'
 import { Badge } from '../affect/badge'
-import { Button } from '../affect/button'
 import { HandoffRelay, type RelayAgent, type RelayEvent } from '../affect/handoff-relay'
 import { ROLE_COLOR } from './pages/RoleGlyph'
 import { modelLabel, providerOf } from './ModelSelect'
@@ -337,18 +336,15 @@ function PipelineRelay({ run, title, task, since, onOpen, onStop }: { run: Pipel
     .filter((e) => e.at >= 0)
     .sort((a, b) => a.at - b.at)
   return (
-    <div className="cm-in flex flex-col gap-2">
-      <HandoffRelay title={title} task={task} agents={agents} events={events} time={Math.max(0, now - start)} />
-      <div className="flex justify-end gap-2">
-        {onStop && (
-          <Button size="sm" variant="secondary" onClick={onStop}>
-            {t('Stop')}
-          </Button>
-        )}
-        <Button size="sm" variant="secondary" onClick={onOpen}>
-          {t('Open chat')}
-        </Button>
-      </div>
+    <div className="cm-in">
+      <HandoffRelay
+        title={title}
+        task={task}
+        agents={agents}
+        events={events}
+        time={Math.max(0, now - start)}
+        actions={[...(onStop ? [{ label: t('Stop'), onClick: onStop }] : []), { label: t('Open chat'), onClick: onOpen }]}
+      />
     </div>
   )
 }
