@@ -123,6 +123,8 @@ export function PipelineHandoff({ run }: { run: PipelineRunState }) {
       artifacts={allArts || extra <= 0 ? artifacts : artifacts.slice(0, perRow)}
       iteration={run.loops + 1}
       formatTime={fmtMs}
+      moreLabel={t('Show more')}
+      lessLabel={t('Show less')}
     >
       {extra > 0 && (
         <div className="-mt-3 flex justify-center">
