@@ -293,35 +293,55 @@ function Pile({
   const drag = useRef<{ x: number; y: number; sx: number; sy: number; moved: boolean } | null>(null)
   const [fan, setFan] = useState(false)
   const spread = open && shots.length > 1
+  // The whole pile drags (title or cards); a press that doesn't move stays a click
+  const dragged = useRef(false)
   const down = (e: RPointerEvent) => {
     e.stopPropagation()
+    if (e.button !== 0) return
+    dragged.current = false
     drag.current = { x: e.clientX, y: e.clientY, sx: stack.x, sy: stack.y, moved: false }
-    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
   }
   const move = (e: RPointerEvent) => {
     const d = drag.current
     if (!d) return
     const dx = (e.clientX - d.x) / zoom
     const dy = (e.clientY - d.y) / zoom
-    if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true
+    if (!d.moved && Math.abs(dx) + Math.abs(dy) > 3) {
+      d.moved = true
+      ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+    }
     if (d.moved) onDrag(d.sx + dx, d.sy + dy)
   }
   const up = (e: RPointerEvent) => {
     const d = drag.current
     drag.current = null
-    if (!d) return
-    if (d.moved) onDrop(d.sx + (e.clientX - d.x) / zoom, d.sy + (e.clientY - d.y) / zoom)
-    else onToggle()
+    if (!d?.moved) return
+    dragged.current = true
+    onDrop(d.sx + (e.clientX - d.x) / zoom, d.sy + (e.clientY - d.y) / zoom)
   }
   return (
-    <div data-stack className="absolute select-none" style={{ left: stack.x, top: stack.y }} onPointerDown={(e) => e.stopPropagation()}>
+    <div
+      data-stack
+      className="absolute select-none"
+      style={{ left: stack.x, top: stack.y }}
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={up}
+      onPointerCancel={() => (drag.current = null)}
+      // The click that ends a drag opens nothing
+      onClickCapture={(e) => {
+        if (dragged.current) {
+          dragged.current = false
+          e.stopPropagation()
+          e.preventDefault()
+        }
+      }}
+    >
       {/* Title: zoomed out it keeps its size on screen, growing upward from the pile */}
       <div className="mb-2 w-max" style={{ transform: `scale(${Math.max(1, 1 / zoom)})`, transformOrigin: '0 100%' }}>
       <div
         className="flex h-[26px] w-max cursor-grab items-center gap-2 px-1 text-[13px] active:cursor-grabbing"
-        onPointerDown={down}
-        onPointerMove={move}
-        onPointerUp={up}
+        onClick={onToggle}
       >
         <span className="font-medium text-ink">{stack.title}</span>
         <span className="rounded-full bg-white/[.08] px-1.5 text-[11px] tabular-nums text-mute">{shots.length}</span>
@@ -332,7 +352,7 @@ function Pile({
             aria-label={spread ? t('Close') : t('Open')}
             aria-expanded={spread}
             onPointerDown={(e) => e.stopPropagation()}
-            onClick={onToggle}
+            onClick={(e) => (e.stopPropagation(), onToggle())}
             className="grid size-5 place-items-center rounded-md text-mute hover:bg-white/[.08] hover:text-ink"
           >
             <ChevronDown size={14} className={cn('transition-transform duration-300', !spread && '-rotate-90')} />
