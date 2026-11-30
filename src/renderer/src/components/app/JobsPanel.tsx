@@ -14,7 +14,6 @@ import { HandoffRelay, type RelayAgent, type RelayEvent } from '../affect/handof
 import { ROLE_COLOR } from './pages/RoleGlyph'
 import { modelLabel, providerOf } from './ModelSelect'
 import { t } from '@/lib/i18n'
-import { AskBlock } from './AskBlock'
 
 /** Agents and pipelines from the branches' state, deploys from Recon: for when the app's own list isn't there. */
 async function fallbackJobs(): Promise<ActiveJob[]> {
@@ -235,6 +234,14 @@ export function JobsPanel() {
     }
   }, [tick])
 
+  // Answers given from the panel to questions with more than one part, until the last one is answered
+  const [answered, setAnswered] = useState<Record<string, string[]>>({})
+  const answer = (askId: string, lines: string[], done: boolean) => {
+    if (!done) return setAnswered((a) => ({ ...a, [askId]: lines }))
+    void window.cm.answerAsk(askId, lines.join('\n'))
+    setAnswered((a) => ({ ...a, [askId]: lines }))
+  }
+
   const open = (j: ActiveJob) => {
     if (j.workspaceId) void actions.selectWorkspace(j.workspaceId)
     else if (j.kind === 'deploy') actions.openReconCicd()
@@ -252,7 +259,6 @@ export function JobsPanel() {
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
       {[...(jobs ?? []), ...leaving].map(({ job, props, run }) => (
         <div key={job.id} className="cm-job-wrap" data-leaving={leaving.some((x) => x.job.id === job.id) ? '' : undefined}>
-        <div className="flex flex-col gap-2">
         {run ? (
           <PipelineRelay
             run={run}
@@ -265,6 +271,7 @@ export function JobsPanel() {
         ) : (
         <AgentMonitor
           {...props}
+          {...waitingOn(job, answered, answer)}
           className="cm-in cm-job"
           onOpenLog={() => open(job)}
           onCancel={
@@ -272,13 +279,27 @@ export function JobsPanel() {
           }
         />
         )}
-        {/* Questions the agent waits on: answered here too, so a branch never sits blocked out of sight */}
-        {job.workspaceId && job.asks?.map((b) => <AskBlock key={b.id} b={b} workspaceId={job.workspaceId} />)}
-        </div>
         </div>
       ))}
     </div>
   )
+}
+
+/**
+ * A question the agent waits on, in Agent Monitor's own waiting state: the question in the well, its two answers as
+ * Allow and Decline. Questions in several parts come one at a time; the answers go back together, as in the chat.
+ */
+function waitingOn(job: ActiveJob, answered: Record<string, string[]>, answer: (askId: string, lines: string[], done: boolean) => void): Partial<AgentMonitorProps> {
+  const ask = job.asks?.[0]
+  if (!ask) return {}
+  const given = answered[ask.id] ?? []
+  const q = ask.questions[given.length]
+  if (!q) return {}
+  const reply = (pick: string) => {
+    const lines = [...given, `- ${q.title} → ${pick}`]
+    answer(ask.id, lines, lines.length === ask.questions.length)
+  }
+  return { state: 'waiting', ask: { title: q.title }, onAllow: () => reply(q.primary), onDecline: () => reply(q.secondary) }
 }
 
 /** A pipeline at work as an affectUI Handoff Relay: its nodes pass the baton, driven by the run's own clock. */
