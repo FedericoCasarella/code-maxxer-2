@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AlignLeft, CalendarClock, Check, ChevronRight, CircleDot, Clock, Copy, FolderGit2, GitBranch, ListFilter, MoreHorizontal, Pause, Pencil, Play, Plus, RefreshCw, Search, Timer, Trash2, X, Zap } from 'lucide-react'
 import { TEMPLATES, type Automation, type AutomationDraft, type AutomationRun, type RunStatus, type Step } from '@shared/automations'
 import type { Project } from '@shared/types'
-import { useStore } from '@/lib/store'
+import { actions, useStore } from '@/lib/store'
 import { usePersisted } from '@/lib/persist'
 import { cn } from '@/lib/utils'
 import { t } from '@/lib/i18n'
@@ -61,6 +61,13 @@ export function AutomationsPage({ leftCollapsed, onExpandLeft }: Props) {
   const [autoStatus, setAutoStatus] = useState<AutoStatus>('all')
   const [runStatus, setRunStatus] = useState<RunFilter>('all')
   const [open, setOpen] = useState<string | null>(null)
+  // Opened from a chat card ("Automation created"): straight to that automation
+  const asked = useStore((s) => s.automationOpen)
+  useEffect(() => {
+    if (!asked) return
+    setOpen(asked)
+    actions.automationOpened()
+  }, [asked])
   const [editing, setEditing] = useState<Editing | null>(null)
   const [toDelete, setToDelete] = useState<Automation | null>(null)
   const [run, setRun] = useState<AutomationRun | null>(null)
