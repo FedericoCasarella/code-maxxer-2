@@ -8,6 +8,7 @@ import { DotGlyph } from './pages/RoleGlyph'
 import { loadPrefs } from './Composer'
 import { toolLabel } from './Timeline'
 import { ProviderLogo } from './Logos'
+import { Button } from '../affect/button'
 import { Badge } from '../affect/badge'
 import { HandoffRelay, type RelayAgent, type RelayEvent } from '../affect/handoff-relay'
 import { ROLE_COLOR } from './pages/RoleGlyph'
@@ -343,7 +344,18 @@ function PipelineRelay({ run, title, task, since, onOpen, onStop }: { run: Pipel
         agents={agents}
         events={events}
         time={Math.max(0, now - start)}
-        actions={[...(onStop ? [{ label: t('Stop'), onClick: onStop }] : []), { label: t('Open chat'), onClick: onOpen }]}
+        actions={
+          <>
+            {onStop && (
+              <Button size="sm" variant="secondary" onClick={onStop}>
+                {t('Stop')}
+              </Button>
+            )}
+            <Button size="sm" variant="secondary" onClick={onOpen}>
+              {t('Open chat')}
+            </Button>
+          </>
+        }
       />
     </div>
   )
