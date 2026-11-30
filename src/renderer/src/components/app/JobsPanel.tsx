@@ -299,7 +299,7 @@ function waitingOn(job: ActiveJob, answered: Record<string, string[]>, answer: (
     const lines = [...given, `- ${q.title} → ${pick}`]
     answer(ask.id, lines, lines.length === ask.questions.length)
   }
-  return { state: 'waiting', ask: { title: q.title }, onAllow: () => reply(q.primary), onDecline: () => reply(q.secondary) }
+  return { state: 'waiting', ask: { title: q.title, allow: q.primary, decline: q.secondary }, onAllow: () => reply(q.primary), onDecline: () => reply(q.secondary) }
 }
 
 /** A pipeline at work as an affectUI Handoff Relay: its nodes pass the baton, driven by the run's own clock. */

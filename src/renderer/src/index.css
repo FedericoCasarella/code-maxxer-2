@@ -203,6 +203,8 @@ body {
 .cm-job-wrap > * { min-height: 0; overflow: hidden; }
 .cm-job-wrap[data-leaving] { grid-template-rows: 0fr; opacity: 0; margin-top: -12px; }
 @media (prefers-reduced-motion: reduce) { .cm-job-wrap { transition: none; } .ui-agm.cm-job .ui-agm__step[data-state="running"] .ui-agm__step-label { animation: none; } }
+/* A question in the well rolls by (Marquee): it takes the room left instead of its own width */
+.ui-agm.cm-job .ui-agm__well[data-status="waiting"] .ui-agm__task { flex: 1 1 auto; }
 .ui-agm.cm-job .ui-agm__brief { display: block; margin: 2px 2px 8px; font-size: 12.5px; line-height: 17px; color: var(--ui-agm-text); }
 /* long one-line texts slide (Marquee) instead of an ellipsis */
 .ui-agm.cm-job :is(.ui-agm__name, .ui-agm__role, .ui-agm__task, .ui-agm__step-label) { text-overflow: clip; }
