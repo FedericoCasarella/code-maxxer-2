@@ -48,7 +48,7 @@ export type DesignShot = {
 }
 
 /** A pile of screenshots on the board, at its place. */
-export type DesignStack = { id: string; title: string; /** One sentence the designer wrote on the pile, shown handwritten */ note: string; x: number; y: number; at: number }
+export type DesignStack = { id: string; title: string; /** One sentence the designer wrote on the pile, shown handwritten */ note: string; x: number; y: number; /** Placed by the user (else the board lays it out) */ moved?: boolean; at: number }
 
 /** A logical step from one pile to another, drawn as an arrow. */
 export type DesignLink = { id: string; from: string; to: string; label: string }

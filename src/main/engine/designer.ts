@@ -44,6 +44,7 @@ create table if not exists design_links (
 );
 alter table design_features add column if not exists branch_workspace_id text;
 alter table design_stacks add column if not exists note text not null default '';
+alter table design_stacks add column if not exists moved boolean not null default false;
 create table if not exists design_events (
   id text primary key, feature_id text not null references design_features(id) on delete cascade,
   kind text not null, title text not null, created_at timestamptz not null default now()
@@ -173,14 +174,14 @@ export async function board(id: string): Promise<DesignBoard> {
     pool.query('select * from design_links where feature_id=$1', [id])
   ])
   return {
-    stacks: s.rows.map((r) => ({ id: r.id, title: r.title, note: r.note ?? '', x: r.x, y: r.y, at: ms(r.created_at) })),
+    stacks: s.rows.map((r) => ({ id: r.id, title: r.title, note: r.note ?? '', x: r.x, y: r.y, moved: !!r.moved, at: ms(r.created_at) })),
     shots: sh.rows.map((r) => ({ id: r.id, stackId: r.stack_id, title: r.title, description: r.description, path: r.path, source: r.source, url: r.url, at: ms(r.created_at) })),
     links: l.rows.map((r) => ({ id: r.id, from: r.from_stack, to: r.to_stack, label: r.label }))
   }
 }
 
 export async function moveStack(stackId: string, x: number, y: number): Promise<void> {
-  await pool.query('update design_stacks set x=$2, y=$3 where id=$1', [stackId, x, y])
+  await pool.query('update design_stacks set x=$2, y=$3, moved=true where id=$1', [stackId, x, y])
 }
 
 export async function updateShot(shotId: string, patch: { title?: string; description?: string }): Promise<void> {

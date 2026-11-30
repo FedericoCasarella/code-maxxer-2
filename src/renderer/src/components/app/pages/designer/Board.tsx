@@ -13,6 +13,9 @@ const HEAD = 34
 const GAP = 14
 const PILE_W = CARD_W + 24
 const PILE_H = HEAD + CARD_H + 22
+/* Gaps between piles laid out by the board: room for the notes under them and the arrows between them */
+const COL_GAP = 220
+const ROW_STEP = PILE_H + 300
 
 /** Images on disk as data URLs, read once each. */
 const cache = new Map<string, string | null>()
@@ -45,13 +48,48 @@ export function Board({ board, onMove }: { board: DesignBoard; onMove: (stackId:
   const [big, setBig] = useState<{ shots: DesignShot[]; i: number } | null>(null)
   const pan = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null)
 
-  // The board's own positions win until the next save comes back
-  const stacks = useMemo(() => board.stacks.map((s) => ({ ...s, ...pos[s.id] })), [board.stacks, pos])
   const shotsOf = (id: string) => board.shots.filter((x) => x.stackId === id)
   const sizeOf = (s: DesignStack) => {
     const n = shotsOf(s.id).length
-    return open.has(s.id) && n > 1 ? { w: n * (CARD_W + GAP) - GAP + 24, h: HEAD + CARD_H + 70 } : { w: PILE_W, h: PILE_H }
+    return open.has(s.id) && n > 1 ? { w: n * (CARD_W + GAP) - GAP, h: HEAD + CARD_H + 70 } : { w: PILE_W, h: PILE_H }
   }
+  // Where each pile goes when the user hasn't placed it: piles joined by arrows side by side in a row, in the order the
+  // arrows go; the others together on a row of their own. Wide gaps, so titles, notes and arrows read.
+  const auto = useMemo(() => {
+    const out: Record<string, { x: number; y: number }> = {}
+    const next = new Map<string, string[]>()
+    const incoming = new Set(board.links.map((l) => l.to))
+    for (const l of board.links) next.set(l.from, [...(next.get(l.from) ?? []), l.to])
+    const linked = new Set(board.links.flatMap((l) => [l.from, l.to]))
+    const rows: string[][] = []
+    const seen = new Set<string>()
+    for (const s of board.stacks) {
+      if (!linked.has(s.id) || incoming.has(s.id) || seen.has(s.id)) continue
+      const row: string[] = []
+      const queue = [s.id]
+      while (queue.length) {
+        const id = queue.shift()!
+        if (seen.has(id)) continue
+        seen.add(id)
+        row.push(id)
+        queue.push(...(next.get(id) ?? []))
+      }
+      rows.push(row)
+    }
+    const loose = board.stacks.filter((s) => !seen.has(s.id)).map((s) => s.id)
+    if (loose.length) rows.unshift(loose)
+    rows.forEach((row, r) => {
+      let x = 0
+      for (const id of row) {
+        out[id] = { x, y: r * ROW_STEP }
+        const st = board.stacks.find((s) => s.id === id)
+        x += (st ? sizeOf(st).w : PILE_W) + COL_GAP
+      }
+    })
+    return out
+  }, [board.stacks, board.links, board.shots, open])
+  // The user's own placing wins, then the drag in progress
+  const stacks = useMemo(() => board.stacks.map((s) => ({ ...s, ...(s.moved ? {} : auto[s.id]), ...pos[s.id] })), [board.stacks, auto, pos])
 
   // Wheel: pans; with ⌘/Ctrl (or a pinch) it zooms around the pointer
   useEffect(() => {
@@ -139,18 +177,19 @@ export function Board({ board, onMove }: { board: DesignBoard; onMove: (stackId:
             const a = stacks.find((s) => s.id === l.from)
             const b = stacks.find((s) => s.id === l.to)
             if (!a || !b) return null
-            const sa = sizeOf(a)
-            const sb = sizeOf(b)
-            const x1 = a.x + sa.w
-            const y1 = a.y + sa.h / 2
-            const x2 = b.x
-            const y2 = b.y + sb.h / 2
-            const dx = Math.max(60, Math.abs(x2 - x1) / 2)
+            // From the middle of one pile's cards to the middle of the next one's: straight on a row, one elbow otherwise
+            const x1 = a.x + sizeOf(a).w + 8
+            const y1 = a.y + HEAD + CARD_H / 2
+            const x2 = b.x - 8
+            const y2 = b.y + HEAD + CARD_H / 2
+            const mid = (x1 + x2) / 2
+            const d = Math.abs(y1 - y2) < 2 ? `M${x1} ${y1} L${x2} ${y2}` : `M${x1} ${y1} H${mid} V${y2} H${x2}`
+            const k = Math.max(1, 1 / view.z)
             return (
               <g key={l.id}>
-                <path d={`M${x1} ${y1} C${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`} fill="none" stroke="rgba(255,255,255,.35)" strokeWidth={1.5} markerEnd="url(#cm-board-head)" />
+                <path d={d} fill="none" stroke="rgba(255,255,255,.4)" strokeWidth={1.5 * k} strokeLinejoin="round" markerEnd="url(#cm-board-head)" />
                 {l.label && (
-                  <text x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 8} textAnchor="middle" fontSize={12} fill="rgba(255,255,255,.55)">
+                  <text x={mid} y={Math.min(y1, y2) - 8 * k} textAnchor="middle" fontSize={12 * k} fill="rgba(255,255,255,.6)">
                     {l.label}
                   </text>
                 )}
