@@ -127,6 +127,12 @@ export const MessageView = memo(function MessageView({ m }: { m: Message }) {
   const skillAsks = m.blocks.filter((b): b is Extract<Block, { kind: 'tool' }> => b.kind === 'tool' && b.name === 'mcp__cm2__skill_propose' && b.status === 'success')
   // Lessons the agent saved during the run: an attention card each, inline
   const lessons = m.blocks.filter((b): b is Extract<Block, { kind: 'tool' }> => b.kind === 'tool' && b.name === 'mcp__cm2__brain_record' && b.status === 'success' && (b.input as any)?.kind === 'lesson')
+  // Automations the agent created or changed: a card each, a click opens it
+  const automationsSaved = m.blocks.flatMap((b) => {
+    if (b.kind !== 'tool' || b.name !== 'mcp__cm2__automation_save' || b.status !== 'success') return []
+    const r = (typeof b.result === 'string' ? b.result : JSON.stringify(b.result ?? '')).match(/Saved "(.+?)" \((au_[\w-]+)\)/)
+    return r ? [{ key: b.id, name: r[1], id: r[2], updated: !!(b.input as any)?.id }] : []
+  })
   const deployIds = m.blocks.flatMap((b) => (b.kind === 'tool' && (b.name === 'mcp__cm2__deploy_start' || b.name === 'mcp__cm2__env_upload' || (b.name === 'mcp__cm2__deploy_progress' && (b.input as any)?.action === 'start')) ? [(typeof b.result === 'string' ? b.result : JSON.stringify(b.result ?? '')).match(/deploy_id: ([\w-]+)/)?.[1]] : [])).filter((x): x is string => !!x)
 
   return (
@@ -143,6 +149,9 @@ export const MessageView = memo(function MessageView({ m }: { m: Message }) {
       ))}
       {deployIds.map((id) => (
         <DeployTracker key={id} id={id} />
+      ))}
+      {automationsSaved.map((x) => (
+        <AutomationAlert key={x.key} id={x.id} name={x.name} updated={x.updated} />
       ))}
       {selectedWs &&
         proposals.map((b) => (
@@ -414,6 +423,27 @@ function WatchAlert({ b }: { b: Extract<Block, { kind: 'watch' }> }) {
         </Button>
       )}
     </div>
+  )
+}
+
+/** "Automation created → name": the same card as the model change; a click opens it on the Automations page. */
+function AutomationAlert({ id, name, updated }: { id: string; name: string; updated: boolean }) {
+  return (
+    <Accordion
+      className="cm-in"
+      open={false}
+      onOpenChange={() => actions.openAutomation(id)}
+      icon={<Zap size={15} className="shrink-0 text-[#8ab4ff]" />}
+      title={
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="shrink-0">{updated ? t('Automation updated') : t('Automation created')}</span>
+          <ArrowRight size={13} className="shrink-0 text-mute" />
+          <Marquee className="min-w-0 font-normal text-dim" delay={300}>{name}</Marquee>
+        </span>
+      }
+    >
+      {null}
+    </Accordion>
   )
 }
 

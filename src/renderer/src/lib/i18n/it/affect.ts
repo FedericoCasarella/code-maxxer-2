@@ -364,5 +364,7 @@ export default {
   "Agent time": "Tempo degli agenti",
   "Run started": "Run avviata",
   "Runs per day": "Esecuzioni al giorno",
-  "runs": "esecuzioni"
+  "runs": "esecuzioni",
+  "Automation created": "Automazione creata",
+  "Automation updated": "Automazione aggiornata"
 }

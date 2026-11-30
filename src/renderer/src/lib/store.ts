@@ -37,6 +37,8 @@ export type EditorTab = {
 export type Editors = { tabs: EditorTab[]; active: string | null }
 
 type State = {
+  /** An automation to open on the Automations page (set from a chat card), then cleared */
+  automationOpen: string | null
   view: View
   agents: Agent[]
   folders: ProjectFolder[]
@@ -98,6 +100,7 @@ type State = {
 
 let state: State = {
   view: 'chat',
+  automationOpen: null,
   agents: [],
   folders: [],
   spaces: [],
@@ -636,6 +639,13 @@ export const actions = {
   },
   setView(view: View) {
     set({ view })
+  },
+  /** The Automations page, open on this automation */
+  openAutomation(id: string) {
+    set({ view: 'automations', automationOpen: id })
+  },
+  automationOpened() {
+    set({ automationOpen: null })
   },
   async reloadPipelines() {
     set({ pipelines: await window.cm.listPipelines() })
