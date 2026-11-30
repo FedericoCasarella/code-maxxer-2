@@ -255,11 +255,13 @@ function Artifact({ f, board }: { f: DesignFeature; board: DesignBoard }) {
           </div>
         )}
       </div>
-      <div className="shrink-0 border-t border-line p-3">
+      <div className="shrink-0 p-3">
         {error && <div className="mb-2 rounded-lg bg-bad/10 px-3 py-2 text-[12px] text-bad">{error}</div>}
-        <Button className="w-full" iconRight={<Rocket size={14} />} loading={busy} disabled={!f.artifact} onClick={() => void develop()}>
-          {t('Develop feature')}
-        </Button>
+        <div className="flex justify-end">
+          <Button iconRight={<Rocket size={14} />} loading={busy} disabled={!f.artifact} onClick={() => void develop()}>
+            {t('Develop feature')}
+          </Button>
+        </div>
       </div>
     </div>
   )
