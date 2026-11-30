@@ -45,6 +45,8 @@ create table if not exists design_links (
 alter table design_features add column if not exists branch_workspace_id text;
 alter table design_stacks add column if not exists note text not null default '';
 alter table design_stacks add column if not exists moved boolean not null default false;
+-- Branches with a Design feature on them are fuchsia (also those made before)
+update workspaces set color='#d946ef' where color is null and id in (select branch_workspace_id from design_features where branch_workspace_id is not null);
 create table if not exists design_events (
   id text primary key, feature_id text not null references design_features(id) on delete cascade,
   kind text not null, title text not null, created_at timestamptz not null default now()
@@ -109,6 +111,7 @@ export async function splitDesignerChats(): Promise<void> {
     const branch = await db.insertWorkspace({
       id: randomUUID(), projectId: old.projectId, name: old.name, branch: old.branch, worktreePath: old.worktreePath, status: 'idle', sessionId: null
     })
+    await db.setWorkspaceLook(branch.id, { color: FUCHSIA })
     await db.setWorkspaceLook(old.id, { hidden: true })
     await pool.query('update design_features set branch_workspace_id=$2 where id=$1', [r.id, branch.id])
   }
@@ -139,7 +142,10 @@ export async function create(d: { projectId: string; name: string; emoji: string
   ])
   // The feature's branch, in the sidebar like any other (its Work chat), and the designer's own chat on the same branch:
   // a second, hidden chat, so the designer's messages stay in Design mode
-  const branch = await wiring.newWorkspace(d.projectId, `Design ${d.name.trim()}`)
+  const created = await wiring.newWorkspace(d.projectId, `Design ${d.name.trim()}`)
+  // A branch with a Design feature on it is fuchsia in the sidebar
+  const branch = await db.setWorkspaceLook(created.id, { color: FUCHSIA })
+  wiring.emit({ type: 'workspace', workspace: branch })
   const ws = await designerChat(branch)
   await pool.query('update design_features set branch_workspace_id=$2 where id=$1', [id, branch.id])
   await pool.query('update design_features set workspace_id=$2 where id=$1', [id, ws.id])
