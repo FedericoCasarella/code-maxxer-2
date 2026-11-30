@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Activity, Rocket } from 'lucide-react'
+import { Activity, MessageSquareText, Rocket, Square } from 'lucide-react'
 import type { ActiveJob, PipelineRunState } from '@shared/types'
 import { actions, getState, useStore } from '@/lib/store'
 import { EmptyState } from '../affect/empty-state'
@@ -347,11 +347,11 @@ function PipelineRelay({ run, title, task, since, onOpen, onStop }: { run: Pipel
         actions={
           <>
             {onStop && (
-              <Button size="sm" variant="secondary" onClick={onStop}>
+              <Button size="sm" variant="destructive" iconRight={<Square size={12} fill="currentColor" />} onClick={onStop}>
                 {t('Stop')}
               </Button>
             )}
-            <Button size="sm" variant="secondary" onClick={onOpen}>
+            <Button size="sm" variant="secondary" iconRight={<MessageSquareText size={12} />} onClick={onOpen}>
               {t('Open chat')}
             </Button>
           </>
