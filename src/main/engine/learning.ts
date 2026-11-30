@@ -496,3 +496,67 @@ async function tidy(projectId: string) {
   )
   changed(projectId)
 }
+
+/*
+ * The brain fills itself: after every run that did something, a short review picks what is worth keeping for the next
+ * runs of this project – the problems met and how they were solved, the decisions taken, the facts about the code that
+ * cost time to find – and saves them as brain entries (deduplicated). It runs whether Auto-learning is on or off:
+ * lessons about the user are Auto-learning's; the brain is the project's memory.
+ */
+const capturing = new Set<string>()
+export async function captureBrain(ws: Workspace, msg: Extract<Message, { role: 'assistant' }>) {
+  const signals = signalsOf(msg)
+  // Only runs that worked on something (read, ran, edited): a plain answer leaves nothing to remember
+  if (signals.tools < 2 || signals.interrupted || (signals.error && LOGIN_NEEDED.test(signals.error))) return
+  if (capturing.has(ws.id)) return
+  capturing.add(ws.id)
+  try {
+    const history = await db.messages(ws.id)
+    const at = history.findIndex((m) => m.id === msg.id)
+    const prompt = [...history.slice(0, at < 0 ? history.length : at)].reverse().find((m) => m.role === 'user')
+    const known = (
+      await pool.query(
+        `select b.title from brain_entries b join workspaces w on w.id=b.workspace_id where w.project_id=$1 order by b.created_at desc limit 200`,
+        [ws.projectId]
+      )
+    ).rows.map((r) => r.title as string)
+    const text =
+      'You keep the memory ("brain") of a software project that AI agents work on. From the run below, write the entries the NEXT agents of this project need, so they don\'t redo the same investigation or repeat the same mistake. ' +
+      'Kinds: "issue" – a problem met (a bug, a failing check, a wrong assumption, something broken) with its cause and, if solved, how (resolved true/false); ' +
+      '"decision" – a choice made for this project and why (an approach, a library, a convention, a trade-off the user approved); ' +
+      '"lesson" – a fact about this codebase or its tools that cost time to find (where something lives, how a command must be run, a gotcha). ' +
+      'Each entry: a title that says the thing itself in one sentence (searchable), and a body with the specifics (files, commands, the cause, the fix). ' +
+      'Write what is specific to this project, not general programming advice; skip what is already known (list below). 0 to 4 entries; most runs that fixed or decided something have at least one. ' +
+      'Write in the language of the user request. Reply with JSON only, no code fences: {"entries":[{"kind":"issue|decision|lesson","title":"…","body":"…","resolved":true}]}\n\n' +
+      `Already in the brain:\n${known.slice(0, 80).map((k) => `- ${k}`).join('\n') || '(nothing)'}\n\n` +
+      `User request:\n${(prompt ? textOf(prompt) : '').slice(0, 3000)}\n\n` +
+      `What the agent did (tool calls):\n${trace(msg) || '(nothing)'}\n\n` +
+      `Agent's final reply:\n${textOf(msg).slice(-3000)}`
+    const out = await new Promise<string>((ok, fail) => {
+      const child = execFile(
+        bin('claude'),
+        ['-p', '--model', 'haiku', '--output-format', 'text', '--tools', '', '--strict-mcp-config', '--setting-sources', 'project,local', '--disable-slash-commands', '--no-session-persistence'],
+        { cwd: ws.worktreePath, env: shellEnv(), maxBuffer: 4 * 1024 * 1024, timeout: 120_000 },
+        (err, stdout, stderr) => (err ? fail(new Error(String(stderr || err.message))) : ok(String(stdout)))
+      )
+      child.stdin?.end(text)
+    })
+    const v: any = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1))
+    const fresh: { kind: string; title: string; body: string; resolved: boolean }[] = []
+    for (const e of Array.isArray(v.entries) ? v.entries : []) {
+      const title = String(e?.title ?? '').trim()
+      if (!title || !['issue', 'decision', 'lesson'].includes(e.kind) || fresh.length >= 4) continue
+      if ([...known, ...fresh.map((f) => f.title)].some((k) => similar(k, title))) continue
+      fresh.push({ kind: e.kind, title: title.slice(0, 200), body: String(e.body ?? '').slice(0, 2000), resolved: e.kind === 'issue' ? !!e.resolved : true })
+    }
+    for (const e of fresh)
+      await pool.query(
+        `insert into brain_entries(id, workspace_id, kind, title, body, resolved, severity) values($1,$2,$3,$4,$5,$6,'minor')`,
+        ['b_' + randomUUID().slice(0, 8), ws.id, e.kind, e.title, e.body, e.resolved]
+      )
+  } catch {
+    /* the brain review is best effort: a run never fails because of it */
+  } finally {
+    capturing.delete(ws.id)
+  }
+}
