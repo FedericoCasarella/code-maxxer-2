@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, FolderPlus, GitBranchPlus, MessageSquare } from 'lucide-react'
 import { EmptyState } from '../affect/empty-state'
 import { Spinner } from '../affect/spinner'
@@ -116,6 +116,16 @@ function Shortcut({ keys, label }: { keys: string[]; label: string }) {
 export function Chat({ wsId, designer }: { wsId: string; designer?: DesignerComposer }) {
   const messages = useStore((s) => s.messages[wsId]) ?? EMPTY
   const pushes = useStore((s) => s.pushes[wsId]) ?? EMPTY_PUSHES
+  // Each push goes with the message that was the latest when the agent asked for it
+  const pushesOf = useMemo(() => {
+    const out: Record<string, PushRequest[]> = {}
+    for (const r of pushes) {
+      let at = -1
+      messages.forEach((m, i) => r.at >= m.at && (i === messages.length - 1 || r.at < messages[i + 1].at) && (at = i))
+      if (at >= 0) (out[messages[at].id] ??= []).push(r)
+    }
+    return out
+  }, [pushes, messages])
   const page = useStore((s) => s.pages[wsId])
   const ws = useStore((s) => s.workspaces.find((w) => w.id === wsId)) ?? null
   const scroller = useRef<HTMLDivElement>(null)
@@ -231,12 +241,10 @@ export function Chat({ wsId, designer }: { wsId: string; designer?: DesignerComp
                 // content-visibility clips to the box: the side padding leaves room for the copy button and its tooltip.
                 <Fragment key={m.id}>
                   <div data-mid={m.id} className="-mx-4 px-4 pt-1" style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 240px' }}>
-                    <MessageView m={m} />
+                    <MessageView m={m} pushes={m.role === 'assistant' ? pushesOf[m.id] : undefined} />
                   </div>
-                  {/* Pushes the agent asked for while this message was the latest */}
-                  {pushes
-                    .filter((r) => r.at >= m.at && (i === messages.length - 1 || r.at < messages[i + 1].at))
-                    .map((r) => <PushBlock key={r.id} r={r} />)}
+                  {/* Pushes after a message of yours (no answer yet to place them in) */}
+                  {m.role === 'user' && pushesOf[m.id]?.map((r) => <PushBlock key={r.id} r={r} />)}
                 </Fragment>
               ))}
               {page?.hasNewer && <div className="flex justify-center py-2"><Spinner size={13} /></div>}
