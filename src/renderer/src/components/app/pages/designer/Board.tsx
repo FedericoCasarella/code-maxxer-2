@@ -13,6 +13,30 @@ const HEAD = 34
 const GAP = 14
 const PILE_W = CARD_W + 24
 const PILE_H = HEAD + CARD_H + 22
+/** The board's handwriting (macOS has these hands; the others are fallbacks) */
+const HAND = '"Bradley Hand", "Noteworthy", "Segoe Print", "Comic Sans MS", cursive'
+
+/** A line through these points as if drawn by hand: each segment bends a little, the same way for the same seed. */
+function handDrawn(pts: [number, number][], seed: string): string {
+  let h = 0
+  for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0
+  const rnd = () => ((h = (h * 1103515245 + 12345) >>> 0) / 0xffffffff) - 0.5
+  let d = `M${pts[0][0]} ${pts[0][1]}`
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay] = pts[i - 1]
+    const [bx, by] = pts[i]
+    const len = Math.hypot(bx - ax, by - ay) || 1
+    // A bend across the segment, up to ~1.5% of its length (at most 6px)
+    const off = Math.min(6, len * 0.015) * (rnd() * 2)
+    const nx = -(by - ay) / len
+    const ny = (bx - ax) / len
+    const c1 = [ax + (bx - ax) * 0.33 + nx * off, ay + (by - ay) * 0.33 + ny * off]
+    const c2 = [ax + (bx - ax) * 0.66 - nx * off * 0.6, ay + (by - ay) * 0.66 - ny * off * 0.6]
+    d += ` C${c1[0]} ${c1[1]}, ${c2[0]} ${c2[1]}, ${bx + rnd() * 1.5} ${by + rnd() * 1.5}`
+  }
+  return d
+}
+
 /* Gaps between piles laid out by the board: room for the notes under them and the arrows between them */
 const COL_GAP = 220
 const ROW_STEP = PILE_H + 300
@@ -183,13 +207,26 @@ export function Board({ board, onMove }: { board: DesignBoard; onMove: (stackId:
             const x2 = b.x - 8
             const y2 = b.y + HEAD + CARD_H / 2
             const mid = (x1 + x2) / 2
-            const d = Math.abs(y1 - y2) < 2 ? `M${x1} ${y1} L${x2} ${y2}` : `M${x1} ${y1} H${mid} V${y2} H${x2}`
             const k = Math.max(1, 1 / view.z)
+            // Drawn by hand, like the notes: the line wobbles a little (the same way every time, from the link's id), the head is two strokes
+            const pts: [number, number][] = Math.abs(y1 - y2) < 2 ? [[x1, y1], [x2, y2]] : [[x1, y1], [mid, y1], [mid, y2], [x2, y2]]
+            const d = handDrawn(pts, l.id)
+            const head = `M${x2 - 11} ${y2 - 6} L${x2} ${y2} L${x2 - 10} ${y2 + 7}`
             return (
-              <g key={l.id}>
-                <path d={d} fill="none" stroke="rgba(255,255,255,.4)" strokeWidth={1.5 * k} strokeLinejoin="round" markerEnd="url(#cm-board-head)" />
+              <g key={l.id} stroke="rgba(255,255,255,.75)" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8 * k}>
+                <path d={d} />
+                <path d={head} />
                 {l.label && (
-                  <text x={mid} y={Math.min(y1, y2) - 8 * k} textAnchor="middle" fontSize={12 * k} fill="rgba(255,255,255,.6)">
+                  <text
+                    x={mid}
+                    y={Math.min(y1, y2) - 10 * k}
+                    textAnchor="middle"
+                    fontSize={16 * k}
+                    fill="#fff"
+                    stroke="none"
+                    transform={`rotate(-2 ${mid} ${Math.min(y1, y2)})`}
+                    style={{ fontFamily: HAND }}
+                  >
                     {l.label}
                   </text>
                 )}
@@ -346,7 +383,7 @@ function Pile({
         <p
           className="mt-3 max-w-[300px] px-1 text-[17px] leading-[1.25] text-white"
           style={{
-            fontFamily: '"Bradley Hand", "Noteworthy", "Segoe Print", "Comic Sans MS", cursive',
+            fontFamily: HAND,
             transform: `scale(${Math.max(1, 1 / zoom)}) rotate(-2deg)`,
             transformOrigin: '0 0'
           }}
