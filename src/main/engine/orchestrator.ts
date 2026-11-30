@@ -734,15 +734,20 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
   const toolStart = new Map<string, number>()
   let dirty = false
   let savedAt = 0
+  let lateSave: NodeJS.Timeout | null = null
+  const save = () => {
+    lateSave = null
+    savedAt = Date.now()
+    void db.saveMessage(ws.id, structuredClone(msg)).catch(() => {})
+  }
   const flush = () => {
     if (!dirty) return
     dirty = false
     emit({ type: 'message', workspaceId: ws.id, message: structuredClone(msg) })
-    // Keep the turn so far on disk: after a restart the chat still shows what the agent did.
-    if (Date.now() - savedAt > 2000) {
-      savedAt = Date.now()
-      void db.saveMessage(ws.id, structuredClone(msg)).catch(() => {})
-    }
+    // Keep the turn so far on disk: after a restart or a reload the chat still shows what the agent did. At most every
+    // 2s, and the last change always lands: a question the agent waits on is the last thing that happens for a while.
+    if (Date.now() - savedAt > 2000) save()
+    else lateSave ??= setTimeout(save, 2000 - (Date.now() - savedAt))
   }
   const timer = setInterval(flush, 60)
   const touch = () => (dirty = true)
@@ -1284,6 +1289,7 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
     const onClose = async (code: number | null, signal: NodeJS.Signals | null) => {
       clearInterval(timer)
       clearInterval(silence)
+      if (lateSave) clearTimeout(lateSave)
       // Questions nobody answered: the answer will come as a new message
       askSinks.delete(ws.id)
       watchSinks.delete(ws.id)
