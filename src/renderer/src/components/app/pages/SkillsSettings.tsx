@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
-import { FileText, Folder, FolderOpen, Trash2, Zap } from 'lucide-react'
+import { FileText, Folder, FolderOpen, Trash2, Upload, Zap } from 'lucide-react'
 import type { LibrarySkill } from '@shared/skills'
 import { useStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { t } from '@/lib/i18n'
 import { TreeView, type TreeNode } from '../../affect/tree-view'
 import { Button } from '../../affect/button'
+import { Dialog } from '../../affect/dialog'
+import { Dropzone } from '../../affect/dropzone'
 import { EmptyState } from '../../affect/empty-state'
 import { Skeleton } from '../../affect/shimmer-loader'
 import { CodeEditor } from '../editor/CodeEditor'
@@ -55,10 +57,18 @@ export function SkillsSettings() {
   useEffect(reload, [tick])
 
   const skill = skills?.find((x) => x.id === selected) ?? null
+  const [importing, setImporting] = useState(false)
 
   return (
+    <>
+    {importing && <ImportSkills onClose={() => setImporting(false)} />}
     <div className="flex min-h-0 flex-1">
       <div className="flex w-[260px] shrink-0 flex-col border-r border-line">
+        <div className="flex shrink-0 justify-end px-2 pt-2">
+          <Button size="sm" variant="secondary" iconRight={<Upload size={13} />} onClick={() => setImporting(true)}>
+            {t('Import')}
+          </Button>
+        </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-2">
           {!skills ? (
             <div className="space-y-3 p-2">
@@ -104,6 +114,7 @@ export function SkillsSettings() {
         <div className="flex-1" />
       )}
     </div>
+    </>
   )
 }
 
@@ -218,5 +229,37 @@ function SkillDetail({ s, onRemoved }: { s: LibrarySkill; onRemoved: () => void 
         </ConfirmDialog>
       )}
     </div>
+  )
+}
+
+/** Import skills from disk, one or many at once: skill folders, SKILL.md files or .zip/.skill archives (affectUI Dropzone). */
+function ImportSkills({ onClose }: { onClose: () => void }) {
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      size="md"
+      title={t('Import skills')}
+      footer={
+        <Button size="sm" variant="secondary" onClick={onClose}>
+          {t('Close')}
+        </Button>
+      }
+    >
+      <Dropzone
+        hint={t('Skill folders, SKILL.md files or .zip archives – one or more at once')}
+        onUpload={async (file, onProgress) => {
+          const path = window.cm.pathForFile(file)
+          if (!path) throw new Error(t('This file has no path on disk'))
+          onProgress(0.3)
+          try {
+            await window.cm.skills.importLocal(path)
+          } catch (e) {
+            throw new Error(String((e as Error).message).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+          }
+          onProgress(1)
+        }}
+      />
+    </Dialog>
   )
 }
