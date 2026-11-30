@@ -364,5 +364,9 @@ export default {
   "Agent time": "Tempo degli agenti",
   "Run started": "Run avviata",
   "Runs per day": "Esecuzioni al giorno",
-  "runs": "esecuzioni"
+  "runs": "esecuzioni",
+  "Import": "Importa",
+  "Import skills": "Importa skill",
+  "Skill folders, SKILL.md files or .zip archives – one or more at once": "Cartelle di skill, file SKILL.md o archivi .zip – anche più di uno insieme",
+  "This file has no path on disk": "Questo file non ha un percorso sul disco"
 }
