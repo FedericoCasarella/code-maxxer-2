@@ -26,7 +26,7 @@ import { ProviderLogo } from './Logos'
 import { modelLabel, providerOf } from './ModelSelect'
 import { Marquee } from './Marquee'
 import { loadPrefs } from './Composer'
-import { Shot, ShotDialog, ShotGallery } from './Shot'
+import { Shot, ShotGallery } from './Shot'
 import { Button } from '../affect/button'
 import { NoteTray } from '../affect/decision-inbox'
 import { Accordion } from '../affect/smart-recommendation'
@@ -283,19 +283,17 @@ function BlockView({ b }: { b: Block }) {
 function LiveShots() {
   const ws = useStore((s) => s.selectedWs)
   const shots = useStore((s) => (ws ? s.shots[ws] : undefined))
-  const [big, setBig] = useState<string | null>(null)
+  const [big, setBig] = useState<number | null>(null)
   if (!shots?.length) return null
   return (
     <>
       {/* Small cards, about six to a row; more scroll sideways. */}
       <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:thin]">
-        {shots.map((sh) => (
-          <Shot key={sh.at} src={sh.dataUrl} caption={sh.caption} onOpen={() => setBig(sh.dataUrl)} />
+        {shots.map((sh, k) => (
+          <Shot key={sh.at} src={sh.dataUrl} caption={sh.caption} onOpen={() => setBig(k)} />
         ))}
       </div>
-      {big && (
-        <ShotDialog src={big} title={t('Browser check')} onClose={() => setBig(null)} />
-      )}
+      {big !== null && <ShotGallery images={shots.map((sh) => ({ src: sh.dataUrl, title: sh.caption || t('Browser check') }))} start={big} onClose={() => setBig(null)} />}
     </>
   )
 }
