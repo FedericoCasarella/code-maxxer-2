@@ -25,6 +25,8 @@ export type SkillsApi = {
   read(skillId: string, path: string): Promise<{ text: string; binary: boolean }>
   write(skillId: string, path: string, text: string): Promise<void>
   remove(skillId: string): Promise<void>
+  /** Install from disk: a skill folder (or a folder of skills), a SKILL.md, a .zip/.skill archive. Returns the names installed. */
+  importLocal(path: string): Promise<string[]>
   /** Skills loaded in a chat: attached to it, plus those of agents called in it. */
   forChat(workspaceId: string): Promise<ChatSkill[]>
   detach(workspaceId: string, skillId: string): Promise<void>

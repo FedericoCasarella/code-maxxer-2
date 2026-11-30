@@ -226,3 +226,67 @@ export async function allSkills(pool: pg.Pool) {
   )
   return r.rows.map((x) => ({ ...skillRow(x), chats: x.chats as string[], agents: x.agents as string[] }))
 }
+
+/** The files of a skill folder on disk (size-capped, no dotfiles or node_modules). */
+async function localFolder(dir: string): Promise<Fetched['files']> {
+  const out: Fetched['files'] = []
+  let bytes = 0
+  const walk = async (rel: string) => {
+    for (const e of await readdir(join(dir, rel), { withFileTypes: true })) {
+      if (out.length >= MAX_FILES || bytes > MAX_BYTES) return
+      if (e.name.startsWith('.') || e.name === 'node_modules') continue
+      const p = rel ? `${rel}/${e.name}` : e.name
+      if (e.isDirectory()) await walk(p)
+      else if (e.isFile()) {
+        const body = await readFile(join(dir, p))
+        bytes += body.length
+        out.push({ path: p, body })
+      }
+    }
+  }
+  await walk('')
+  return out
+}
+
+/** Every folder under root that holds a SKILL.md (the root itself included), a few levels deep. */
+async function skillFolders(root: string, depth = 4): Promise<string[]> {
+  const found: string[] = []
+  const walk = async (dir: string, d: number) => {
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+    if (entries.some((e) => e.isFile() && /^SKILL\.md$/i.test(e.name))) return void found.push(dir)
+    if (d <= 0) return
+    for (const e of entries) if (e.isDirectory() && !e.name.startsWith('.') && e.name !== 'node_modules') await walk(join(dir, e.name), d - 1)
+  }
+  await walk(root, depth)
+  return found
+}
+
+/**
+ * Install skills from the user's disk: a skill folder (or a folder of skills), a SKILL.md, or a .zip / .skill archive.
+ * Returns the skills installed; throws when there is none in it.
+ */
+export async function importLocal(pool: pg.Pool, path: string): Promise<Skill[]> {
+  const info = await stat(path)
+  let root = path
+  let tmp: string | null = null
+  if (info.isFile() && /\.(zip|skill)$/i.test(path)) {
+    tmp = join(homedir(), '.code-maxxer-2', 'tmp', `skill-${Date.now()}`)
+    await mkdir(tmp, { recursive: true })
+    const { execFile } = await import('node:child_process')
+    await new Promise<void>((ok, fail) => execFile('unzip', ['-q', '-o', path, '-d', tmp!], (err) => (err ? fail(new Error('Could not open the archive')) : ok())))
+    root = tmp
+  } else if (info.isFile()) {
+    if (!/\.md$/i.test(path)) throw new Error('Not a skill: drop a skill folder, a SKILL.md or a .zip')
+    const body = await readFile(path)
+    return [await storeSkill(pool, { files: [{ path: 'SKILL.md', body }], source: path })]
+  }
+  try {
+    const dirs = await skillFolders(root)
+    if (!dirs.length) throw new Error('No SKILL.md in it')
+    const out: Skill[] = []
+    for (const d of dirs) out.push(await storeSkill(pool, { files: await localFolder(d), source: tmp ? path : d }, d.split(sep).pop()))
+    return out
+  } finally {
+    if (tmp) await rm(tmp, { recursive: true, force: true }).catch(() => {})
+  }
+}

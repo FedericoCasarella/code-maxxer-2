@@ -437,5 +437,9 @@ export default {
   "Delete the designer's chat branch too": "Elimina anche il branch della chat con il designer",
   "Delete the branch it was built on too": "Elimina anche il branch su cui è stata sviluppata",
   "Feature only": "Solo la feature",
-  "Feature and branches": "Feature e branch"
+  "Feature and branches": "Feature e branch",
+  "Import": "Importa",
+  "Import skills": "Importa skill",
+  "Skill folders, SKILL.md files or .zip archives – one or more at once": "Cartelle di skill, file SKILL.md o archivi .zip – anche più di uno insieme",
+  "This file has no path on disk": "Questo file non ha un percorso sul disco"
 }

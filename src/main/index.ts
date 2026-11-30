@@ -564,6 +564,11 @@ function handlers() {
     return r.rows[0].dir as string
   }
   ipcMain.handle('skills:list', () => skillstore.allSkills(pool))
+  ipcMain.handle('skills:importLocal', async (_e, path: string) => {
+    const done = (await skillstore.importLocal(pool, path)).map((s) => s.name)
+    emit({ type: 'skills', workspaceId: '' })
+    return done
+  })
   ipcMain.handle('skills:files', async (_e, id: string) => skillstore.skillFiles(await skillDir(id)))
   ipcMain.handle('skills:read', async (_e, id: string, path: string) => skillstore.readSkillFile(await skillDir(id), path))
   ipcMain.handle('skills:write', async (_e, id: string, path: string, text: string) => skillstore.writeSkillFile(pool, id, await skillDir(id), path, text))
