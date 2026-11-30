@@ -17,7 +17,7 @@ import { checkUpdate, installUpdate, snoozeUpdate, startUpdater, updateStatus } 
 import * as orch from './engine/orchestrator'
 import { watchWorkspace } from './engine/files'
 import {
-  applySnapshot, createWorktree, currentBranch, ensureRepo, fetchOrigin, headOf, listBranches, remoteInfo, removeWorktree, snapshotChanges, worktreeForBranch
+  applySnapshot, branchExists, createWorktree, currentBranch, ensureRepo, fetchOrigin, headOf, listBranches, remoteInfo, removeWorktree, snapshotChanges, worktreeForBranch
 } from './engine/git'
 import { copySessionTo } from './engine/sessions'
 import { fire, publishScheduled, startScheduler } from './engine/scheduler'
@@ -538,7 +538,22 @@ function handlers() {
     const as = `tell application "Terminal" to do script "${sh.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
     execFile('osascript', ['-e', as, '-e', 'tell application "Terminal" to activate'])
   })
-  ipcMain.handle('workspaces:list', () => db.workspaces())
+  // A branch deleted outside the app (its folder and its git branch gone, e.g. an agent ran git branch -D): drop it from the sidebar
+  const pruneGone = async () => {
+    const projects = await db.projects()
+    for (const w of await db.workspaces()) {
+      const p = projects.find((x) => x.id === w.projectId)
+      if (!p || w.worktreePath === p.path || existsSync(w.worktreePath) || !existsSync(p.path)) continue
+      if (orch.isRunning(w.id) || (await branchExists(p.path, w.branch))) continue
+      await db.deleteWorkspace(w.id)
+      emit({ type: 'workspace-gone', workspaceId: w.id })
+    }
+  }
+  setInterval(() => void pruneGone().catch(() => {}), 15_000)
+  ipcMain.handle('workspaces:list', async () => {
+    await pruneGone().catch(() => {})
+    return db.workspaces()
+  })
   registerRecon(ipcMain, emit)
   installPushHook()
   registerPushGate(emit)

@@ -247,6 +247,9 @@ function onEvent(e: EngineEvent) {
       if (!state.projects.some((p) => p.id === e.workspace.projectId)) void window.cm.listProjects().then((projects) => set({ projects }))
       break
     }
+    case 'workspace-gone':
+      set({ workspaces: state.workspaces.filter((w) => w.id !== e.workspaceId) })
+      break
     case 'browser-open':
       // The agent gets its own page; the panel comes forward only for the branch the user is on
       if (!state.browserWs.includes(e.workspaceId)) set({ browserWs: [...state.browserWs, e.workspaceId] })

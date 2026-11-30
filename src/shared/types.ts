@@ -412,6 +412,8 @@ export type EngineEvent =
   | { type: 'message'; workspaceId: string; message: Message }
   | { type: 'pipeline'; workspaceId: string; state: PipelineRunState }
   | { type: 'workspace'; workspace: Workspace }
+  /** A branch whose folder and git branch were deleted outside the app (by hand or by an agent) */
+  | { type: 'workspace-gone'; workspaceId: string }
   | { type: 'files'; workspaceId: string; event: FileEvent }
   | { type: 'plan'; plan: Plan }
   | { type: 'learning'; projectId: string }
