@@ -712,6 +712,8 @@ export type ActiveJob = {
   workspaceId?: string
   model?: string
   since: number
+  /** Questions the agent asked and waits on: answered from the panel too, with the same cards as in the chat */
+  asks?: Extract<Block, { kind: 'ask' }>[]
 }
 
 /** The commits of one request of the user, waiting for the OK to be pushed as a pull request. */

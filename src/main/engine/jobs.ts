@@ -1,6 +1,6 @@
 import type { ActiveJob } from '@shared/types'
 import { db, pool } from '../db'
-import { runningAgents } from './orchestrator'
+import { openAsks, runningAgents } from './orchestrator'
 
 /**
  * Everything working right now, newest first: agents and pipeline runs in the chats, deploys, security scans,
@@ -23,7 +23,8 @@ export async function activeJobs(): Promise<ActiveJob[]> {
       branch: ws.branch,
       workspaceId: ws.id,
       model: node?.model || a.model,
-      since: Date.now()
+      since: Date.now(),
+      asks: openAsks(ws.id)
     })
   }
   const q = async (sql: string) => (await pool.query(sql).catch(() => ({ rows: [] as any[] }))).rows

@@ -12,8 +12,9 @@ type Answer = { status: 'approved' | 'rejected' | 'edited'; text: string }
  * The agent's questions as affectUI Approval Gates: one card per question, its two answers as the buttons and a free
  * reply under Edit. When every question has an answer they go back as one message ("- question → answer" lines).
  */
-export function AskBlock({ b }: { b: Ask }) {
-  const wsId = useStore((s) => s.selectedWs)
+export function AskBlock({ b, workspaceId }: { b: Ask; /** The branch that asked (the active jobs panel); in the chat, the open one */ workspaceId?: string }) {
+  const selected = useStore((s) => s.selectedWs)
+  const wsId = workspaceId ?? selected
   // The reply that answered them (the next user message), to show what was answered.
   const reply = useStore((s) => {
     const list = wsId ? s.messages[wsId] ?? [] : []

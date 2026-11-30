@@ -14,6 +14,7 @@ import { HandoffRelay, type RelayAgent, type RelayEvent } from '../affect/handof
 import { ROLE_COLOR } from './pages/RoleGlyph'
 import { modelLabel, providerOf } from './ModelSelect'
 import { t } from '@/lib/i18n'
+import { AskBlock } from './AskBlock'
 
 /** Agents and pipelines from the branches' state, deploys from Recon: for when the app's own list isn't there. */
 async function fallbackJobs(): Promise<ActiveJob[]> {
@@ -251,6 +252,7 @@ export function JobsPanel() {
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
       {[...(jobs ?? []), ...leaving].map(({ job, props, run }) => (
         <div key={job.id} className="cm-job-wrap" data-leaving={leaving.some((x) => x.job.id === job.id) ? '' : undefined}>
+        <div className="flex flex-col gap-2">
         {run ? (
           <PipelineRelay
             run={run}
@@ -270,6 +272,9 @@ export function JobsPanel() {
           }
         />
         )}
+        {/* Questions the agent waits on: answered here too, so a branch never sits blocked out of sight */}
+        {job.workspaceId && job.asks?.map((b) => <AskBlock key={b.id} b={b} workspaceId={job.workspaceId} />)}
+        </div>
         </div>
       ))}
     </div>

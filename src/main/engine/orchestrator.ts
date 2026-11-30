@@ -47,7 +47,7 @@ const ASK_RULE =
  * Questions asked mid-run: ask_user shows them in the chat and waits for the answers without ending the turn, so a
  * pipeline or a long job goes on where it was. The MCP waits in rounds (one bridge call can't last forever).
  */
-type PendingAsk = { wsId: string; answer?: string; wake: (() => void)[] }
+type PendingAsk = { wsId: string; questions: Extract<Block, { kind: 'ask' }>['questions']; answer?: string; wake: (() => void)[] }
 const pendingAsks = new Map<string, PendingAsk>()
 /** The live run of each branch puts the questions in its message */
 const askSinks = new Map<string, { show: (id: string, questions: Extract<Block, { kind: 'ask' }>['questions']) => void; answered: (id: string, text: string) => void }>()
@@ -60,9 +60,14 @@ export function openAsk(wsId: string, input: any): string {
     .map((q: any, i: number) => ({ id: `q${i}`, title: String(q.title), detail: q.detail ? String(q.detail) : undefined, primary: String(q.primary), secondary: String(q.secondary) }))
   if (!questions.length) return ''
   const id = 'ask_' + randomUUID().slice(0, 12)
-  pendingAsks.set(id, { wsId, wake: [] })
+  pendingAsks.set(id, { wsId, questions, wake: [] })
   askSinks.get(wsId)?.show(id, questions)
   return id
+}
+/** A branch's questions still waiting for an answer (only while its run is there to take it) */
+export function openAsks(wsId: string): Extract<Block, { kind: 'ask' }>[] {
+  if (!askSinks.has(wsId)) return []
+  return [...pendingAsks].filter(([, p]) => p.wsId === wsId && p.answer === undefined).map(([id, p]) => ({ kind: 'ask' as const, id, questions: p.questions }))
 }
 /** Waits up to `ms` for the answer: the answer, or null to ask again */
 export async function waitAsk(id: string, ms: number): Promise<string | null> {
