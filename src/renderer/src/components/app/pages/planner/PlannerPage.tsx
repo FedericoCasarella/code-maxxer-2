@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { ArrowLeft, CalendarDays, Check, CircleDot, History, FileText, ListChecks, MessageSquareText, TextQuote, MoreHorizontal, Plus, RefreshCw, Shapes, Sparkles, Trash2 } from 'lucide-react'
+import { ArrowLeft, CalendarDays, Check, CircleDot, History, FileText, ListChecks, MessageSquareText, TextQuote, MoreHorizontal, Plus, RefreshCw, Shapes, Sparkles, Trash2, X } from 'lucide-react'
 import type { BriefComment, BriefVersion, Plan } from '@shared/planner'
 
 const trailLabels = () => ({ done: t('Confirmed'), pending: t('Draft'), running: t('In review'), empty: t('No versions yet') })
@@ -15,7 +15,8 @@ import { EmptyState } from '../../../affect/empty-state'
 import { AgentTrail, type TrailStep } from '../../../affect/agent-trail'
 import { TextArea } from '../../../affect/text-area'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../../affect/resizable'
-import { InlineDiff } from '../../../affect/inline-diff'
+import { InlineDiff, type InlineDiffHandle } from '../../../affect/inline-diff'
+import { Card, CardContent, CardFooter } from '../../../affect/card'
 import { ListTable, period } from '../../../affect/list-table'
 import { Tooltip } from '../../../affect/tooltip'
 import { PageHeader } from '../../PageHeader'
@@ -407,26 +408,38 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
 
 /** One comment (the reviewer's or the user's): the passage, what to fix, the rewrite as a diff to accept or reject; the planner can look at it again. */
 function CommentCard({ c, picked, pulse, anchored, onFocus }: { c: BriefComment; picked: boolean; pulse: boolean; anchored: boolean; onFocus: () => void }) {
+  const diff = useRef<InlineDiffHandle>(null)
+  const suggests = c.suggestion != null && !!c.quote
   return (
-    <div id={`comment-${c.id}`} className={`flex shrink-0 scroll-mt-4 flex-col gap-2 rounded-xl border bg-panel p-3 ${picked ? 'border-line-strong' : 'border-line'} ${pulse ? 'cm-comment-flash' : ''}`}>
-      <div className="flex items-center gap-1.5 text-[11.5px] text-dim">
-        {c.quote ? <TextQuote size={12} className="shrink-0" /> : <FileText size={12} className="shrink-0" />}
-        <span>{c.quote ? (anchored ? t('On a passage') : t('On a passage no longer in the brief')) : t('On the whole brief')}</span>
-        <span className="flex-1" />
-        <span>{c.author === 'ai' ? t('Reviewer') : t('You')}</span>
-      </div>
-      {c.quote && (
-        <button onClick={onFocus} disabled={!anchored} className="line-clamp-3 border-l-2 border-line-strong pl-2 text-left text-[12px] text-dim enabled:hover:text-ink">
-          {c.quote}
-        </button>
-      )}
-      <div className="selectable prose-chat text-[13px] leading-relaxed text-ink">
-        <Markdown remarkPlugins={[remarkGfm]}>{c.text}</Markdown>
-      </div>
-      {c.suggestion != null && c.quote ? (
-        <InlineDiff label={t('Suggested by the reviewer')} original={c.quote} suggested={c.suggestion} onDone={(text) => void window.cm.planner.applyComment(c.id, text)} />
-      ) : null}
-      <div className="flex justify-end gap-2">
+    <Card id={`comment-${c.id}`} selected={picked} className={`shrink-0 scroll-mt-4 ${pulse ? 'cm-comment-flash' : ''}`}>
+      <CardContent className="flex flex-col gap-2">
+        <div className="flex items-center gap-1.5 text-[11.5px] text-dim">
+          {c.quote ? <TextQuote size={12} className="shrink-0" /> : <FileText size={12} className="shrink-0" />}
+          <span>{c.quote ? (anchored ? t('On a passage') : t('On a passage no longer in the brief')) : t('On the whole brief')}</span>
+          <span className="flex-1" />
+          <span>{c.author === 'ai' ? t('Reviewer') : t('You')}</span>
+        </div>
+        {c.quote && (
+          <button onClick={onFocus} disabled={!anchored} className="line-clamp-3 border-l-2 border-line-strong pl-2 text-left text-[12px] text-dim enabled:hover:text-ink">
+            {c.quote}
+          </button>
+        )}
+        <div className="selectable prose-chat text-[13px] leading-relaxed text-ink">
+          <Markdown remarkPlugins={[remarkGfm]}>{c.text}</Markdown>
+        </div>
+        {suggests ? (
+          <InlineDiff
+            ref={diff}
+            className="cm-diff-bare"
+            label={t('Suggested by the reviewer')}
+            original={c.quote}
+            suggested={c.suggestion!}
+            onDone={(text) => void window.cm.planner.applyComment(c.id, text)}
+          />
+        ) : null}
+      </CardContent>
+      {/* Every action of the comment, on the card's tray */}
+      <CardFooter className="flex flex-wrap justify-end gap-2">
         <Button
           size="sm"
           variant="ghost"
@@ -435,11 +448,22 @@ function CommentCard({ c, picked, pulse, anchored, onFocus }: { c: BriefComment;
         >
           {t('Analyze again')}
         </Button>
-        <Button size="sm" variant="secondary" iconRight={<Check size={13} />} onClick={() => void window.cm.planner.resolveComment(c.id, true)}>
-          {t('Resolve')}
-        </Button>
-      </div>
-    </div>
+        {suggests ? (
+          <>
+            <Button size="sm" variant="secondary" iconRight={<X size={13} />} onClick={() => diff.current?.rejectAll()}>
+              {t('Reject')}
+            </Button>
+            <Button size="sm" iconRight={<Check size={13} />} onClick={() => diff.current?.acceptAll()}>
+              {t('Accept')}
+            </Button>
+          </>
+        ) : (
+          <Button size="sm" variant="secondary" iconRight={<Check size={13} />} onClick={() => void window.cm.planner.resolveComment(c.id, true)}>
+            {t('Resolve')}
+          </Button>
+        )}
+      </CardFooter>
+    </Card>
   )
 }
 
