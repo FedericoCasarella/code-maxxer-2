@@ -18,7 +18,7 @@ import { AgentTrail, type TrailStep } from '../../../affect/agent-trail'
 import { TextArea } from '../../../affect/text-area'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../../affect/resizable'
 import { InlineDiff, type InlineDiffHandle } from '../../../affect/inline-diff'
-import { Card, CardContent, CardFooter } from '../../../affect/card'
+import { Card, CardContent, CardFooter, CardTop } from '../../../affect/card'
 import { ListTable, period } from '../../../affect/list-table'
 import { Tooltip } from '../../../affect/tooltip'
 import { IconButton } from '../../../affect/icon-button'
@@ -552,17 +552,23 @@ function Collapse({ children }: { children: ReactNode }) {
   )
 }
 
+/** The tray above a comment: where it is and who wrote it */
+function CommentTop({ c, anchored }: { c: BriefComment; anchored: boolean }) {
+  return (
+    <CardTop>
+      {c.quote ? <TextQuote size={12} className="shrink-0" /> : <FileText size={12} className="shrink-0" />}
+      <span>{c.quote ? (anchored ? t('On a passage') : t('On a passage no longer in the brief')) : t('On the whole brief')}</span>
+      <span className="flex-1" />
+      <span>{c.author === 'ai' ? t('Reviewer') : t('You')}</span>
+    </CardTop>
+  )
+}
+
 /** What every comment card shows: where it is, the passage, the comment and the suggested rewrite. readOnly: as it was decided, nothing to click in the diff */
 function CommentBody({ c, anchored, onFocus, diff, readOnly }: { c: BriefComment; anchored: boolean; onFocus: () => void; diff?: Ref<InlineDiffHandle>; readOnly?: boolean }) {
   const after = readOnly ? c.applied ?? c.suggestion : c.suggestion
   return (
     <CardContent className="flex flex-col gap-2">
-      <div className="flex items-center gap-1.5 text-[11.5px] text-dim">
-        {c.quote ? <TextQuote size={12} className="shrink-0" /> : <FileText size={12} className="shrink-0" />}
-        <span>{c.quote ? (anchored ? t('On a passage') : t('On a passage no longer in the brief')) : t('On the whole brief')}</span>
-        <span className="flex-1" />
-        <span>{c.author === 'ai' ? t('Reviewer') : t('You')}</span>
-      </div>
       {c.quote && (
         <button onClick={onFocus} disabled={!anchored} className="line-clamp-3 border-l-2 border-line-strong pl-2 text-left text-[12px] text-dim enabled:hover:text-ink">
           {c.quote}
@@ -592,6 +598,7 @@ function ResolvedCard({ c, anchored, onFocus }: { c: BriefComment; anchored: boo
   const [open, setOpen] = useState(false)
   return (
     <Card className="shrink-0">
+      {open && <CommentTop c={c} anchored={anchored} />}
       {open ? (
         <CommentBody c={c} anchored={anchored} onFocus={onFocus} readOnly />
       ) : (
@@ -627,6 +634,7 @@ function CommentCard({ c, picked, pulse, anchored, onFocus }: { c: BriefComment;
   const suggests = c.suggestion != null && !!c.quote
   return (
     <Card id={`comment-${c.id}`} selected={picked} className={`shrink-0 scroll-mt-4 ${pulse ? 'cm-comment-flash' : ''}`}>
+      <CommentTop c={c} anchored={anchored} />
       <CommentBody c={c} anchored={anchored} onFocus={onFocus} diff={diff} />
       {/* Every action of the comment, on the card's tray */}
       <CardFooter className="flex flex-wrap justify-end gap-2">
