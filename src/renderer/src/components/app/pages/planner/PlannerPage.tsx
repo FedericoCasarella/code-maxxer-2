@@ -415,7 +415,7 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
               <>
                 <IconButton
                   size="sm"
-                  variant="ghost"
+                  variant="secondary"
                   pressed={showComments}
                   label={open.length ? t('Comments ({n})', { n: open.length }) : t('Comments')}
                   icon={<MessageSquareText size={15} />}
@@ -425,7 +425,7 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
                   <span>
                     <IconButton
                       size="sm"
-                      variant="ghost"
+                      variant="primary"
                       title=""
                       label={t('Review brief')}
                       icon={busy || reviewing ? <LoaderCircle size={15} className="animate-spin" /> : <FileCheck size={15} />}
