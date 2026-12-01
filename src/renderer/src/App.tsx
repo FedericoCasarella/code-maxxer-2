@@ -83,6 +83,23 @@ export function App() {
   // Set on pointer down, before React re-renders: a heavy page (Plan mode's editor) can deliver the first moves
   // before dragSide is in the closure, and those must not be taken for keyboard steps (which re-sync the panes)
   const pointerDrag = useRef(false)
+  // A drag always ends when the pointer is let go, wherever: a handle that unmounted mid-drag never hears it
+  useEffect(() => {
+    const end = () => {
+      if (!pointerDrag.current) return
+      pointerDrag.current = false
+      setDragSide(null)
+      document.querySelectorAll('.ui-rsz[data-resizing]').forEach((g) => g.removeAttribute('data-resizing'))
+    }
+    window.addEventListener('pointerup', end, true)
+    window.addEventListener('pointercancel', end, true)
+    window.addEventListener('blur', end)
+    return () => {
+      window.removeEventListener('pointerup', end, true)
+      window.removeEventListener('pointercancel', end, true)
+      window.removeEventListener('blur', end)
+    }
+  }, [])
   const leftEl = useRef<HTMLDivElement | null>(null)
   const mainEl = useRef<HTMLDivElement | null>(null)
   const rightEl = useRef<HTMLDivElement | null>(null)
