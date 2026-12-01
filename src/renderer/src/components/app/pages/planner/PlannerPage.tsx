@@ -576,8 +576,8 @@ function CommentCard({ c, picked, pulse, anchored, onFocus }: { c: BriefComment;
             ref={diff}
             className="cm-diff-bare"
             label={t('Suggested by the reviewer')}
-            original={c.quote}
-            suggested={c.suggestion!}
+            // The whole passage as one change, old then new: a sentence or section rewritten, not words picked here and there
+            changes={[{ type: 'change', remove: c.quote, insert: c.suggestion! }]}
             onDone={(text) => void window.cm.planner.applyComment(c.id, text)}
           />
         ) : null}

@@ -295,13 +295,13 @@ export async function plannerProtocol(wsId: string): Promise<string> {
     'It gives the structure, nothing more: "## Intro", "## Requirements" (a bullet list), "## Vision", "## Synergies with other features", "## Pain it solves". Use headings, lists and bold; no tables. ' +
     'The brief is the user\'s document from then on: never rewrite it unless they ask you to in this chat. ' +
     'REVIEW (when a message asks for it): read the brief with mcp__cm2__plan_brief_read, then act as a careful reviewer. For each problem leave a comment with mcp__cm2__plan_comment: ' +
-    'quote the exact passage it is about (copied verbatim from the brief, a sentence or a list item), say what is missing, unclear or wrong, ask the questions that must be answered, ' +
-    'and when you can, give a rewrite of that passage as suggestion (it replaces the quote if the user accepts it: same markdown, only that passage). ' +
+    'quote the exact passage it is about, copied verbatim from the brief and always a whole unit: a full sentence, a whole list item or a whole paragraph, never a few words; say what is missing, unclear or wrong, ask the questions that must be answered, ' +
+    'and when you can, give a rewrite of that whole passage as suggestion (it replaces the quote as one block if the user accepts it: same markdown, the full sentence, item or paragraph rewritten). ' +
     'Cover gaps in requirements, edge cases, security, data, roles, and conflicts with what the codebase already does. A few sharp comments beat many small ones. ' +
     'Write each comment as short markdown that reads at a glance: one line saying the problem, then options or questions as a bullet list (never "(a) … (b) …" inline), key words in bold. ' +
     'Then call mcp__cm2__plan_review_done with a one-line summary, and reply in one or two lines. ' +
     'ONE COMMENT AGAIN (when a message asks you to look again at [comment <id>], the user\'s or yours): read the brief as it is now, then update that comment with mcp__cm2__plan_comment_update: ' +
-    'a sharper text, the quote copied verbatim from the brief, a rewrite as suggestion; or resolved: true when the brief already answers it. Reply in one line. ' +
+    'a sharper text, the quote copied verbatim from the brief as a whole unit (full sentence, list item or paragraph), that whole passage rewritten as suggestion; or resolved: true when the brief already answers it. Reply in one line. ' +
     'STEP 2 is the GANTT, laid out as soon as the brief is confirmed (a message asks for it) and changed later when the user asks in this chat. ' +
     'Split the confirmed brief into features (what a user would call one piece of the product: "Contacts table", "Contact form with CRUD", "Import"). ' +
     'Each feature goes through four nodes, each with a markdown doc the user reviews and approves (approving one unlocks the next): ' +
