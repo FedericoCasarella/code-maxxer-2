@@ -532,42 +532,49 @@ function ResolvedCard({ c }: { c: BriefComment }) {
   const changed = !!c.quote && after != null && after !== c.quote
   return (
     <Card className="shrink-0">
-      <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full flex-col gap-2 p-3 text-left">
-        <span className="flex items-center gap-2 text-[11.5px] text-dim">
-          <Badge tone={o.tone}>{t(o.label)}</Badge>
-          <span>{c.author === 'ai' ? t('Reviewer') : t('You')}</span>
-          <span className="flex-1" />
-          <ChevronDown size={14} className={`shrink-0 text-mute transition-transform ${open ? 'rotate-180' : ''}`} />
-        </span>
-        <span className={`text-[14px] font-medium leading-snug text-ink ${open ? '' : 'line-clamp-2'}`}>{plainLine(c.text)}</span>
-      </button>
-      {open && (
-        <CardContent className="flex flex-col gap-3 pt-0">
-          <div className="selectable prose-chat text-[13px] leading-relaxed text-dim">
-            <Markdown remarkPlugins={[remarkGfm]}>{c.text}</Markdown>
-          </div>
-          {c.quote && (
-            <div className="flex flex-col gap-1.5">
-              <div className="text-[11.5px] font-medium text-dim">{changed ? t('What changed in the brief') : t('The passage')}</div>
-              <div className={`rounded-lg border border-line px-3 py-2 text-[13px] leading-relaxed ${changed ? 'text-mute line-through decoration-bad/60' : 'text-ink'}`}>{c.quote}</div>
-              {changed && <div className="rounded-lg border border-ok/40 bg-ok/10 px-3 py-2 text-[13px] leading-relaxed text-ink">{after}</div>}
-              {c.outcome === 'rejected' && c.suggestion && (
-                <div className="rounded-lg border border-dashed border-line px-3 py-2 text-[13px] leading-relaxed text-mute">
-                  <span className="mb-1 block text-[11.5px] font-medium">{t('Not applied')}</span>
-                  {c.suggestion}
-                </div>
-              )}
+      <CardContent className="flex flex-col gap-3">
+        <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className={`text-left text-[14px] font-medium leading-snug text-ink ${open ? '' : 'line-clamp-2'}`}>
+          {plainLine(c.text)}
+        </button>
+        {open && (
+          <>
+            <div className="selectable prose-chat text-[13px] leading-relaxed text-dim">
+              <Markdown remarkPlugins={[remarkGfm]}>{c.text}</Markdown>
             </div>
-          )}
-        </CardContent>
-      )}
-      {open && (
-        <CardFooter className="flex justify-end">
+            {c.quote && (
+              <div className="flex flex-col gap-1.5">
+                <div className="text-[11.5px] font-medium text-dim">{changed ? t('What changed in the brief') : t('The passage')}</div>
+                <div className={`rounded-lg border border-line px-3 py-2 text-[13px] leading-relaxed ${changed ? 'text-mute line-through decoration-bad/60' : 'text-ink'}`}>{c.quote}</div>
+                {changed && <div className="rounded-lg border border-ok/40 bg-ok/10 px-3 py-2 text-[13px] leading-relaxed text-ink">{after}</div>}
+                {c.outcome === 'rejected' && c.suggestion && (
+                  <div className="rounded-lg border border-dashed border-line px-3 py-2 text-[13px] leading-relaxed text-mute">
+                    <span className="mb-1 block text-[11.5px] font-medium">{t('Not applied')}</span>
+                    {c.suggestion}
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </CardContent>
+      {/* On the tray: what was decided and by whom, then the actions */}
+      <CardFooter className="flex items-center gap-2 text-[11.5px] text-dim">
+        <Badge tone={o.tone}>{t(o.label)}</Badge>
+        <span>{c.author === 'ai' ? t('Reviewer') : t('You')}</span>
+        <span className="flex-1" />
+        {open && (
           <Button size="sm" variant="ghost" iconRight={<RotateCcw size={13} />} onClick={() => void window.cm.planner.resolveComment(c.id, false)}>
             {t('Reopen')}
           </Button>
-        </CardFooter>
-      )}
+        )}
+        <IconButton
+          size="sm"
+          variant="ghost"
+          label={open ? t('Show less') : t('Show more')}
+          icon={<ChevronDown size={14} className={`transition-transform ${open ? 'rotate-180' : ''}`} />}
+          onClick={() => setOpen((v) => !v)}
+        />
+      </CardFooter>
     </Card>
   )
 }
