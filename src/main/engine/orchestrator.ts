@@ -20,6 +20,7 @@ import { bin, shellEnv } from './bins'
 import { userPrimitiveHooks } from './primitiveHooks'
 import * as plans from './plans'
 import { designProtocol, designRule } from './design'
+import { designerMcp, designerProtocol } from './designer'
 import { afterRun, agentLessons, lessonsRule } from './learning'
 import { globalRulesRule, maybeSweep } from './brainAll'
 import { effectivePipeline, loopStatsRule, reviewLoop } from './loops'
@@ -46,7 +47,7 @@ const ASK_RULE =
  * Questions asked mid-run: ask_user shows them in the chat and waits for the answers without ending the turn, so a
  * pipeline or a long job goes on where it was. The MCP waits in rounds (one bridge call can't last forever).
  */
-type PendingAsk = { wsId: string; answer?: string; wake: (() => void)[] }
+type PendingAsk = { wsId: string; questions: Extract<Block, { kind: 'ask' }>['questions']; answer?: string; wake: (() => void)[] }
 const pendingAsks = new Map<string, PendingAsk>()
 /** The live run of each branch puts the questions in its message */
 const askSinks = new Map<string, { show: (id: string, questions: Extract<Block, { kind: 'ask' }>['questions']) => void; answered: (id: string, text: string) => void }>()
@@ -59,9 +60,14 @@ export function openAsk(wsId: string, input: any): string {
     .map((q: any, i: number) => ({ id: `q${i}`, title: String(q.title), detail: q.detail ? String(q.detail) : undefined, primary: String(q.primary), secondary: String(q.secondary) }))
   if (!questions.length) return ''
   const id = 'ask_' + randomUUID().slice(0, 12)
-  pendingAsks.set(id, { wsId, wake: [] })
+  pendingAsks.set(id, { wsId, questions, wake: [] })
   askSinks.get(wsId)?.show(id, questions)
   return id
+}
+/** A branch's questions still waiting for an answer (only while its run is there to take it) */
+export function openAsks(wsId: string): Extract<Block, { kind: 'ask' }>[] {
+  if (!askSinks.has(wsId)) return []
+  return [...pendingAsks].filter(([, p]) => p.wsId === wsId && p.answer === undefined).map(([id, p]) => ({ kind: 'ask' as const, id, questions: p.questions }))
 }
 /** Waits up to `ms` for the answer: the answer, or null to ask again */
 export async function waitAsk(id: string, ms: number): Promise<string | null> {
@@ -174,10 +180,13 @@ export const TERMINAL_RULE =
   'Keep your Bash tool for reading and searching only (git status/diff/log, ls, cat, grep). '
 export /** How the agent closes a turn: what was done, short. */
 const REPLY_RULE =
-  'REPLIES: the user reads only your last message, to know what you did and did not do. Write it for someone who will not open the PR, the diff or the brain. ' +
+  'REPLIES: the user reads only your last message. ' +
+  'A QUESTION (how does X work, how do I do Y, why Z) gets the answer itself as that last message, written after your tool calls, plainly and complete enough to act on: ' +
+  'no "Done:" shape, no ask_user, and never an offer to do it for them (a question about how to deploy, merge or run something is not a request to do it). ' +
+  'After WORK they asked for, write it for someone who will not open the PR, the diff or the brain. ' +
   'Shape: "Done:" what changed, in terms of what they will see or can now do (a few short bullets); "Not done:" what you left out, could not finish or could not verify, and why (omit if nothing); ' +
   '"Your turn:" only an action they must take themselves outside this chat (restart the app, sign in somewhere), in one line (omit if none). Nothing else. ' +
-  'A go-ahead you could act on yourself (merge it, push it, deploy it, fix what you found, carry on) is never a "Your turn:" line or a "tell me and I will": ' +
+  'After work, a go-ahead you could act on yourself (merge it, push it, deploy it, fix what you found, carry on) is never a "Your turn:" line or a "tell me and I will": ' +
   'after the summary call mcp__cm2__ask_user with that one question and two answers in the user\'s language, e.g. "Sì, mergia" / "No, lascia così", then do what they pick. ' +
   'Never write internal ids (brain, issue, node, run or deploy ids), commit hashes, lists of what you checked or which tests you skipped, notes you saved in the brain, or open items unrelated to this request. ' +
   'No recap of the request, no narration of your steps, no explanations they did not ask for, no closing offers. Full detail only when they ask for it.'
@@ -424,6 +433,8 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
   // Pipeline mode: the run state lives here (mirror) and in the MCP server (authority).
   let run: PipelineRunState | null = null
   let appendPrompt = ''
+  // The designer agent's role, only in a Design mode feature's own chat
+  const designerRole = await designerProtocol(ws.id, ws.worktreePath)
   let model = opts.model
   // Small, routine tasks (git operations, quick questions) go to the cheapest model: same result, a fraction of the cost.
   const small =
@@ -491,7 +502,8 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
       'Use mcp__cm2__brain_search before re-investigating known problems and mcp__cm2__brain_record to save issues, lessons and decisions worth keeping. ' +
       (await mainBranchRule(ws)) +
       (await projectNotesRule(ws)) +
-      COMMIT_RULE + ' ' + TERMINAL_RULE + BROWSER_RULE + ' ' + PLAN_RULE + ' ' + ASK_RULE + ' ' + WATCH_RULE + DB_RULE + ((await designProtocol(ws.id)) || designRule(ws.worktreePath)) +
+      COMMIT_RULE + ' ' + TERMINAL_RULE + BROWSER_RULE + ' ' + PLAN_RULE + ' ' + ASK_RULE + ' ' + WATCH_RULE + DB_RULE + (designerRole || (await designProtocol(ws.id)) || designRule(ws.worktreePath)) +
+      (opts.planFirst ? ' PLAN MODE: before changing any file, propose the plan with mcp__cm2__plan_propose and wait until the user approves it.' : '') +
       ((r) => (r ? '\n\n' + r : ''))(await lessonsRule(ws.projectId)) +
       ((r) => (r ? '\n\n' + r : ''))(await globalRulesRule()) +
       (await linkedRule(ws.id)) +
@@ -556,6 +568,10 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
     }
   }
 
+  // Design mode: the designer's branch also gets the image provider's MCP server (Higgsfield) and web search
+  const extraMcp = designerRole ? await designerMcp(ws.id) : {}
+  Object.assign(mcpConfig.mcpServers as Record<string, unknown>, extraMcp)
+
   // No Claude Code on this Mac: the run goes to the installed provider instead (Codex), not to a CLI that isn't there.
   model = await usableModel(model)
   const provider = providerOf(model)
@@ -604,10 +620,10 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
       '--setting-sources', 'project,local',
       '--disable-slash-commands',
       '--no-chrome',
-      '--tools', AGENT_TOOLS,
+      '--tools', designerRole ? AGENT_TOOLS + ',WebSearch,WebFetch' : AGENT_TOOLS,
       // Per-machine bits go to the first user message so the system prompt cache is shared across workspaces.
       '--exclude-dynamic-system-prompt-sections',
-      '--allowedTools', 'mcp__cm2'
+      '--allowedTools', ['mcp__cm2', ...Object.keys(extraMcp).map((k) => `mcp__${k}`), ...(designerRole ? ['WebSearch', 'WebFetch'] : [])].join(',')
     ]
     // No background tasks: a subagent or command left running in the background outlives the turn, the turn ends
     // "waiting for it" and the run stops mid-node. Subagents still run in parallel, in the foreground.
@@ -726,15 +742,20 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
   const toolStart = new Map<string, number>()
   let dirty = false
   let savedAt = 0
+  let lateSave: NodeJS.Timeout | null = null
+  const save = () => {
+    lateSave = null
+    savedAt = Date.now()
+    void db.saveMessage(ws.id, structuredClone(msg)).catch(() => {})
+  }
   const flush = () => {
     if (!dirty) return
     dirty = false
     emit({ type: 'message', workspaceId: ws.id, message: structuredClone(msg) })
-    // Keep the turn so far on disk: after a restart the chat still shows what the agent did.
-    if (Date.now() - savedAt > 2000) {
-      savedAt = Date.now()
-      void db.saveMessage(ws.id, structuredClone(msg)).catch(() => {})
-    }
+    // Keep the turn so far on disk: after a restart or a reload the chat still shows what the agent did. At most every
+    // 2s, and the last change always lands: a question the agent waits on is the last thing that happens for a while.
+    if (Date.now() - savedAt > 2000) save()
+    else lateSave ??= setTimeout(save, 2000 - (Date.now() - savedAt))
   }
   const timer = setInterval(flush, 60)
   const touch = () => (dirty = true)
@@ -1276,6 +1297,7 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
     const onClose = async (code: number | null, signal: NodeJS.Signals | null) => {
       clearInterval(timer)
       clearInterval(silence)
+      if (lateSave) clearTimeout(lateSave)
       // Questions nobody answered: the answer will come as a new message
       askSinks.delete(ws.id)
       watchSinks.delete(ws.id)

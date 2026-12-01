@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Activity, Rocket } from 'lucide-react'
+import { Activity, MessageSquareText, Rocket, Square } from 'lucide-react'
 import type { ActiveJob, PipelineRunState } from '@shared/types'
 import { actions, getState, useStore } from '@/lib/store'
 import { EmptyState } from '../affect/empty-state'
@@ -8,8 +8,8 @@ import { DotGlyph } from './pages/RoleGlyph'
 import { loadPrefs } from './Composer'
 import { toolLabel } from './Timeline'
 import { ProviderLogo } from './Logos'
-import { Badge } from '../affect/badge'
 import { Button } from '../affect/button'
+import { Badge } from '../affect/badge'
 import { HandoffRelay, type RelayAgent, type RelayEvent } from '../affect/handoff-relay'
 import { ROLE_COLOR } from './pages/RoleGlyph'
 import { modelLabel, providerOf } from './ModelSelect'
@@ -234,6 +234,14 @@ export function JobsPanel() {
     }
   }, [tick])
 
+  // Answers given from the panel to questions with more than one part, until the last one is answered
+  const [answered, setAnswered] = useState<Record<string, string[]>>({})
+  const answer = (askId: string, lines: string[], done: boolean) => {
+    if (!done) return setAnswered((a) => ({ ...a, [askId]: lines }))
+    void window.cm.answerAsk(askId, lines.join('\n'))
+    setAnswered((a) => ({ ...a, [askId]: lines }))
+  }
+
   const open = (j: ActiveJob) => {
     if (j.workspaceId) void actions.selectWorkspace(j.workspaceId)
     else if (j.kind === 'deploy') actions.openReconCicd()
@@ -263,6 +271,7 @@ export function JobsPanel() {
         ) : (
         <AgentMonitor
           {...props}
+          {...waitingOn(job, answered, answer)}
           className="cm-in cm-job"
           onOpenLog={() => open(job)}
           onCancel={
@@ -274,6 +283,23 @@ export function JobsPanel() {
       ))}
     </div>
   )
+}
+
+/**
+ * A question the agent waits on, in Agent Monitor's own waiting state: the question in the well, its two answers as
+ * Allow and Decline. Questions in several parts come one at a time; the answers go back together, as in the chat.
+ */
+function waitingOn(job: ActiveJob, answered: Record<string, string[]>, answer: (askId: string, lines: string[], done: boolean) => void): Partial<AgentMonitorProps> {
+  const ask = job.asks?.[0]
+  if (!ask) return {}
+  const given = answered[ask.id] ?? []
+  const q = ask.questions[given.length]
+  if (!q) return {}
+  const reply = (pick: string) => {
+    const lines = [...given, `- ${q.title} → ${pick}`]
+    answer(ask.id, lines, lines.length === ask.questions.length)
+  }
+  return { state: 'waiting', ask: { title: q.title, allow: q.primary, decline: q.secondary }, onAllow: () => reply(q.primary), onDecline: () => reply(q.secondary) }
 }
 
 /** A pipeline at work as an affectUI Handoff Relay: its nodes pass the baton, driven by the run's own clock. */
@@ -311,18 +337,26 @@ function PipelineRelay({ run, title, task, since, onOpen, onStop }: { run: Pipel
     .filter((e) => e.at >= 0)
     .sort((a, b) => a.at - b.at)
   return (
-    <div className="cm-in flex flex-col gap-2">
-      <HandoffRelay title={title} task={task} agents={agents} events={events} time={Math.max(0, now - start)} />
-      <div className="flex justify-end gap-2">
-        {onStop && (
-          <Button size="sm" variant="secondary" onClick={onStop}>
-            {t('Stop')}
-          </Button>
-        )}
-        <Button size="sm" variant="secondary" onClick={onOpen}>
-          {t('Open chat')}
-        </Button>
-      </div>
+    <div className="cm-in">
+      <HandoffRelay
+        title={title}
+        task={task}
+        agents={agents}
+        events={events}
+        time={Math.max(0, now - start)}
+        actions={
+          <>
+            {onStop && (
+              <Button size="sm" variant="destructive" iconRight={<Square size={12} fill="currentColor" />} onClick={onStop}>
+                {t('Stop')}
+              </Button>
+            )}
+            <Button size="sm" variant="secondary" iconRight={<MessageSquareText size={12} />} onClick={onOpen}>
+              {t('Open chat')}
+            </Button>
+          </>
+        }
+      />
     </div>
   )
 }

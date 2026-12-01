@@ -44,7 +44,9 @@ export function Sidebar({ onCollapse }: { onCollapse: () => void }) {
   const space = useStore((s) => s.space)
   const allProjects = useStore((s) => s.projects)
   const allFolders = useStore((s) => s.folders)
-  const workspaces = useStore((s) => s.workspaces)
+  // The designer's chats (Design mode) stay out of the sidebar: their branch shows with its own Work chat
+  const allWs = useStore((s) => s.workspaces)
+  const workspaces = useMemo(() => allWs.filter((w) => !w.hidden), [allWs])
   // The header's toggle: only the projects with a branch an agent is working on right now
   const [busyOnly, setBusyOnly] = usePersisted('sidebar.busyOnly', false)
   const busy = useMemo(() => new Set(workspaces.filter((w) => w.status === 'running').map((w) => w.projectId)), [workspaces])
@@ -684,7 +686,7 @@ function WorkspaceCard({ ws, selected, className, ...rest }: { ws: Workspace; se
     >
       {running && <span className="absolute inset-y-0 left-0 w-[2px] bg-accent" style={{ animation: 'cm-pulse 1.4s ease-in-out infinite' }} />}
       <div className="flex items-center gap-1.5">
-        <GitBranch size={12} className={selected ? 'text-ink' : 'text-mute'} />
+        <GitBranch size={12} className={selected ? 'text-ink' : 'text-mute'} style={ws.color ? { color: ws.color } : undefined} />
         <Marquee className={cn('min-w-0 flex-1 font-mono text-[11.5px]', selected ? 'text-ink' : 'text-dim')} delay={300}>{ws.branch}</Marquee>
         <span className="shrink-0 text-[11.5px] tabular-nums text-mute">{timeAgoLabel(ws.updatedAt)}</span>
         {running ? (

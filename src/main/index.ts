@@ -17,7 +17,7 @@ import { checkUpdate, installUpdate, snoozeUpdate, startUpdater, updateStatus } 
 import * as orch from './engine/orchestrator'
 import { watchWorkspace } from './engine/files'
 import {
-  applySnapshot, createWorktree, currentBranch, ensureRepo, fetchOrigin, headOf, listBranches, remoteInfo, removeWorktree, snapshotChanges, worktreeForBranch
+  applySnapshot, branchExists, createWorktree, currentBranch, ensureRepo, fetchOrigin, headOf, listBranches, remoteInfo, removeWorktree, snapshotChanges, worktreeForBranch
 } from './engine/git'
 import { copySessionTo } from './engine/sessions'
 import { fire, publishScheduled, startScheduler } from './engine/scheduler'
@@ -45,6 +45,7 @@ import * as loops from './engine/loops'
 import { log, openLogs, startCrashReporter, startLogger, watchWindow } from './logger'
 import * as language from './engine/language'
 import * as automations from './engine/automations'
+import * as designer from './engine/designer'
 import { assistPipeline } from './engine/pipelineAssist'
 import { projectReport, REPORT_SCHEMA } from './engine/report'
 import * as skillstore from './engine/skillstore'
@@ -537,7 +538,22 @@ function handlers() {
     const as = `tell application "Terminal" to do script "${sh.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
     execFile('osascript', ['-e', as, '-e', 'tell application "Terminal" to activate'])
   })
-  ipcMain.handle('workspaces:list', () => db.workspaces())
+  // A branch deleted outside the app (its folder and its git branch gone, e.g. an agent ran git branch -D): drop it from the sidebar
+  const pruneGone = async () => {
+    const projects = await db.projects()
+    for (const w of await db.workspaces()) {
+      const p = projects.find((x) => x.id === w.projectId)
+      if (!p || w.worktreePath === p.path || existsSync(w.worktreePath) || !existsSync(p.path)) continue
+      if (orch.isRunning(w.id) || (await branchExists(p.path, w.branch))) continue
+      await db.deleteWorkspace(w.id)
+      emit({ type: 'workspace-gone', workspaceId: w.id })
+    }
+  }
+  setInterval(() => void pruneGone().catch(() => {}), 15_000)
+  ipcMain.handle('workspaces:list', async () => {
+    await pruneGone().catch(() => {})
+    return db.workspaces()
+  })
   registerRecon(ipcMain, emit)
   installPushHook()
   registerPushGate(emit)
@@ -927,6 +943,7 @@ function handlers() {
     if (ws) await watchWorkspace(id, ws.worktreePath, (event) => emit({ type: 'files', workspaceId: id, event }))
   })
   // Images the agent read (screenshots, assets): shown inline in the chat.
+  ipcMain.handle('app:emojiPanel', () => app.showEmojiPanel())
   ipcMain.handle('files:image', async (_e, path: string) => {
     const mime = IMAGE_MIME[path.toLowerCase().split('.').pop() ?? '']
     if (!mime) return null
@@ -1024,6 +1041,33 @@ function handlers() {
   const sendNow = (o: SendOptions) => void orch.send(o, emit, MCP_SCRIPT).catch(() => {})
   security.setSecurityWiring(emit, sendNow, (projectId, name, branch) => newWorkspace(projectId, name, branch))
   docs.setDocsWiring(sendNow, (projectId, name, branch) => newWorkspace(projectId, name, branch))
+  // Design mode: features designed on a board with the designer agent, then built in Work mode
+  designer.setDesignerWiring({
+    emit,
+    send: sendNow,
+    newWorkspace: (projectId, name) => newWorkspace(projectId, name),
+    removeWorkspace: async (wsId) => {
+      const w = await db.workspace(wsId)
+      const p = w && (await db.project(w.projectId))
+      if (!w || !p) return
+      orch.stop(w.id)
+      stopDevServer(w.id)
+      if (w.worktreePath !== p.path) await removeWorktree(p.path, w.worktreePath, w.branch).catch(() => {})
+      // Hidden from the sidebar anyway: the app's list drops it on the next load
+      await db.deleteWorkspace(w.id)
+    }
+  })
+  for (const m of ['list', 'create', 'update', 'remove', 'board', 'moveStack', 'updateShot', 'timeline', 'develop', 'imageGen', 'saveImageGen', 'higgsfieldConnect', 'higgsfieldDisconnect'] as const)
+    ipcMain.handle(`designer:${m}`, (_e, ...a: unknown[]) => (designer[m] as (...x: unknown[]) => unknown)(...a))
+  for (const [name, fn] of Object.entries(designer.designerActions))
+    registerAppAction(name, async (wsId, args) => {
+      const ws = await db.workspace(wsId)
+      try {
+        return await fn(wsId, args, ws?.worktreePath ?? '')
+      } catch (e) {
+        return { text: (e as Error).message, error: true }
+      }
+    })
   security.registerSecurityActions(registerAppAction)
   ipcMain.handle('security:dashboard', (_e, pid: string, days: number) => security.dashboard(pid, days))
   ipcMain.handle('security:scan', (_e, pid: string, targets: any[]) => security.scan(pid, targets))
@@ -1103,6 +1147,8 @@ app.whenReady().then(async () => {
     await pool.query(brainAll.BRAIN_ALL_SCHEMA)
     await pool.query(loops.LOOPS_SCHEMA)
     await pool.query(automations.AUTOMATIONS_SCHEMA)
+    await pool.query(designer.DESIGNER_SCHEMA)
+    await designer.splitDesignerChats().catch((e) => console.warn('[designer] split chats:', e.message))
     await pool.query(REPORT_SCHEMA)
     // No agent runs at launch: runs still marked "running" lost theirs (a crash, a forced quit) – they end as stopped
     for (const r of (await pool.query("select distinct workspace_id from pipeline_runs where state->>'status' = 'running'")).rows)

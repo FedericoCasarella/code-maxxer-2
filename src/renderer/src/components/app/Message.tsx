@@ -1,11 +1,12 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import Markdown from 'react-markdown'
+import Markdown, { defaultUrlTransform } from 'react-markdown'
 import { AnswersCard, parseAnswers } from './AnswersCard'
 import remarkGfm from 'remark-gfm'
 import { ArrowRight, CircleAlert, BadgeCheck, Signpost, ExternalLink, KeyRound, RotateCw, BookOpen, Brain, Clock, CornerDownRight, GitCommitHorizontal, GitFork, Repeat2, ChevronDown, ChevronRight, Lightbulb, PenLine, FileCode2, FilePlus2, FileText, Globe, Image as ImageIcon, ListChecks, Search, SquareTerminal, TriangleAlert, Zap } from 'lucide-react'
 import { Tooltip } from '../affect/tooltip'
 import { linkSkills, SkillChip, useLibrarySkills } from './SkillSlash'
-import { LOGIN_NEEDED, type Attachment, type Block, type ClaudeLoginState, type Message, type WatchStatus } from '@shared/types'
+import { LOGIN_NEEDED, type Attachment, type Block, type ClaudeLoginState, type Message, type PushRequest, type WatchStatus } from '@shared/types'
+import { PushBlock } from './PushBlock'
 import { actions, getState, useStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { Working } from './Working'
@@ -25,11 +26,11 @@ import { ProviderLogo } from './Logos'
 import { modelLabel, providerOf } from './ModelSelect'
 import { Marquee } from './Marquee'
 import { loadPrefs } from './Composer'
-import { Shot, ShotDialog, ShotGallery } from './Shot'
+import { Shot, ShotGallery } from './Shot'
 import { Button } from '../affect/button'
 import { NoteTray } from '../affect/decision-inbox'
 import { Accordion } from '../affect/smart-recommendation'
-import { t } from '@/lib/i18n'
+import { locale, t } from '@/lib/i18n'
 
 /** What the user attached: images as thumbnails that open large (with the others a step away), files as chips. */
 export function SentAttachments({ list, className }: { list: Attachment[]; className?: string }) {
@@ -67,7 +68,10 @@ export function SentAttachments({ list, className }: { list: Attachment[]; class
   )
 }
 
-export const MessageView = memo(function MessageView({ m }: { m: Message }) {
+/** Links to a Design mode feature (cm2://design/<id>) survive Markdown's URL filter; App opens them. */
+const keepDesignLinks = (u: string) => (u.startsWith('cm2://design/') ? u : defaultUrlTransform(u))
+
+export const MessageView = memo(function MessageView({ m, pushes = NO_PUSHES }: { m: Message; /** Pushes the agent asked for during this turn: placed when they happened */ pushes?: PushRequest[] }) {
   const models = useStore((s) => s.models)
   const answers = m.role === 'user' ? parseAnswers(m.text) : null
   // Manual updates sent before notices existed: recognized by the prompt's first words
@@ -89,7 +93,7 @@ export const MessageView = memo(function MessageView({ m }: { m: Message }) {
       <div className="max-w-[592px]">
         <ClampedTray icon={<PenLine size={16} />} label={t('Rewritten by {model}', { model: modelLabel(m.rewrittenBy, models) })} color="#c4b5fd">
           <div className="prose-chat text-[13px] [&_p]:my-1">
-            <Markdown remarkPlugins={[remarkGfm]}>{m.text}</Markdown>
+            <Markdown remarkPlugins={[remarkGfm]} urlTransform={keepDesignLinks}>{m.text}</Markdown>
           </div>
         </ClampedTray>
       </div>
@@ -115,8 +119,26 @@ export const MessageView = memo(function MessageView({ m }: { m: Message }) {
   const isWork = (b: Block) => b.kind === 'thinking' || b.kind === 'tool'
   let lastWork = -1
   visible.forEach((b, i) => isWork(b) && (lastWork = i))
-  const work = visible.slice(0, lastWork + 1).filter((b) => isWork(b) || b.kind === 'text')
-  const other = visible.filter((b, i) => !(i <= lastWork && (isWork(b) || b.kind === 'text')))
+  // Top-down, in the order things happened: the work splits where a question, a push or another card came up in
+  // between, so what the agent does after it shows under it (the latest step is always at the bottom).
+  type Seg = { kind: 'work'; blocks: Block[] } | { kind: 'block'; b: Block } | { kind: 'push'; r: PushRequest }
+  const segs: Seg[] = []
+  const toPlace = [...pushes].sort((a, b) => a.at - b.at)
+  const addWork = (b: Block) => {
+    const last = segs[segs.length - 1]
+    if (last?.kind === 'work') last.blocks.push(b)
+    else segs.push({ kind: 'work', blocks: [b] })
+  }
+  visible.slice(0, lastWork + 1).forEach((b) => {
+    // A push asked for before this step started goes in before it
+    const startedAt = b.kind === 'tool' || b.kind === 'thinking' ? b.startedAt : null
+    while (startedAt !== null && toPlace.length && toPlace[0].at < startedAt) segs.push({ kind: 'push', r: toPlace.shift()! })
+    if (isWork(b) || b.kind === 'text') addWork(b)
+    else segs.push({ kind: 'block', b })
+  })
+  toPlace.forEach((r) => segs.push({ kind: 'push', r }))
+  const other = visible.slice(lastWork + 1)
+  const lastWorkSeg = segs.map((s) => s.kind).lastIndexOf('work')
   // What the reader sees as text (the notes for the next agent live in the handoff card)
   const text = m.blocks.filter((b) => b.kind === 'text').map((b) => withoutHandoff((b as any).text)).filter(Boolean).join('\n\n')
   // Deploys started from the chat: a live progress tracker each, outside the (foldable) timeline.
@@ -137,7 +159,21 @@ export const MessageView = memo(function MessageView({ m }: { m: Message }) {
           <span>{routeWhy ?? t('Small task: it ran on {model} to save tokens.', { model: modelLabel(m.route!.model, models) })}</span>
         </div>
       )}
-      {(work.length > 0 || !m.done) && <Timeline m={m} blocks={work} />}
+      {segs.map((s, k) =>
+        s.kind === 'work' ? (
+          // Each stretch of work folds on its own; only the last one can still be running
+          <Timeline
+            key={`w${k}`}
+            m={k === lastWorkSeg ? m : { ...m, id: `${m.id}:${k}`, done: true, at: k ? firstAt(s.blocks, m.at) : m.at }}
+            blocks={s.blocks}
+          />
+        ) : s.kind === 'push' ? (
+          <PushBlock key={s.r.id} r={s.r} />
+        ) : (
+          <BlockView key={s.b.id} b={s.b} />
+        )
+      )}
+      {lastWorkSeg < 0 && !m.done && <Timeline m={m} blocks={[]} />}
       {lessons.map((b) => (
         <LessonAlert key={b.id} input={b.input as any} />
       ))}
@@ -176,18 +212,25 @@ export const MessageView = memo(function MessageView({ m }: { m: Message }) {
         <div className="-mt-3 grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,margin,opacity] duration-200 ease-out focus-within:mt-0 focus-within:grid-rows-[1fr] focus-within:opacity-100 group-hover/msg:mt-0 group-hover/msg:grid-rows-[1fr] group-hover/msg:opacity-100 motion-reduce:transition-none">
           <div className="-ml-1.5 flex min-h-0 min-w-0 items-center justify-between gap-3 overflow-hidden text-[11.5px] text-mute">
             <MessageActions text={text} actions={['copy']} quiet />
-          {m.tokens && (
-            <span className="shrink-0 whitespace-nowrap tabular-nums">
-              {t('{in} in · {out} out', { in: fmt(m.tokens.input + m.tokens.cacheRead), out: fmt(m.tokens.output) })}
-              {m.tokens.cacheRead > 0 && ` · ${t('{n}% cached', { n: Math.round((m.tokens.cacheRead / Math.max(1, m.tokens.input + m.tokens.cacheRead)) * 100) })}`}
-            </span>
-          )}
+          <span className="shrink-0 whitespace-nowrap tabular-nums">
+            {m.tokens && t('{in} in · {out} out', { in: fmt(m.tokens.input + m.tokens.cacheRead), out: fmt(m.tokens.output) })}
+            {m.tokens && m.tokens.cacheRead > 0 && ` · ${t('{n}% cached', { n: Math.round((m.tokens.cacheRead / Math.max(1, m.tokens.input + m.tokens.cacheRead)) * 100) })}`}
+            {m.tokens && ' · '}
+            {new Date(m.at).toLocaleString(locale(), { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+          </span>
           </div>
         </div>
       )}
     </div>
   )
 })
+
+const NO_PUSHES: PushRequest[] = []
+/** When a stretch of work began: its first timed step */
+const firstAt = (blocks: Block[], fallback: number) => {
+  for (const b of blocks) if (b.kind === 'tool' || b.kind === 'thinking') return b.startedAt
+  return fallback
+}
 
 /** A run's error in words: stopped by the user (also the bare exit codes of a stop), else the error as it came. */
 function runError(e: string): { text: string; plain: boolean } {
@@ -213,7 +256,7 @@ function BlockView({ b }: { b: Block }) {
       if (!text) return null
       return (
         <div className="prose-chat cm-in">
-          <Markdown remarkPlugins={[remarkGfm]}>{text}</Markdown>
+          <Markdown remarkPlugins={[remarkGfm]} urlTransform={keepDesignLinks}>{text}</Markdown>
         </div>
       )
     }
@@ -240,19 +283,17 @@ function BlockView({ b }: { b: Block }) {
 function LiveShots() {
   const ws = useStore((s) => s.selectedWs)
   const shots = useStore((s) => (ws ? s.shots[ws] : undefined))
-  const [big, setBig] = useState<string | null>(null)
+  const [big, setBig] = useState<number | null>(null)
   if (!shots?.length) return null
   return (
     <>
       {/* Small cards, about six to a row; more scroll sideways. */}
       <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:thin]">
-        {shots.map((sh) => (
-          <Shot key={sh.at} src={sh.dataUrl} caption={sh.caption} onOpen={() => setBig(sh.dataUrl)} />
+        {shots.map((sh, k) => (
+          <Shot key={sh.at} src={sh.dataUrl} caption={sh.caption} onOpen={() => setBig(k)} />
         ))}
       </div>
-      {big && (
-        <ShotDialog src={big} title={t('Browser check')} onClose={() => setBig(null)} />
-      )}
+      {big !== null && <ShotGallery images={shots.map((sh) => ({ src: sh.dataUrl, title: sh.caption || t('Browser check') }))} start={big} onClose={() => setBig(null)} />}
     </>
   )
 }

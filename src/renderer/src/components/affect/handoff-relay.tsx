@@ -70,6 +70,8 @@ export type HandoffRelayProps = {
   onFinish?: () => void;
   /** Formats the cost – defaults to dollars, e.g. "$0.42" */
   formatCost?: (amount: number) => string;
+  /** code-maxxer: buttons on the tray next to the status, when the run is driven by `time` */
+  actions?: ReactNode;
   className?: string;
 };
 
@@ -240,6 +242,7 @@ export function HandoffRelay({
   onHandoff,
   onFinish,
   formatCost = dollars,
+  actions,
   className,
 }: HandoffRelayProps) {
   const controlled = time !== undefined;
@@ -745,6 +748,7 @@ export function HandoffRelay({
             </button>
           </span>
         )}
+        {controlled && actions && <span className="ui-hr__controls">{actions}</span>}
       </footer>
 
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { ChevronDown } from "lucide-react";
+import { Button } from "./button";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 
 /*
@@ -89,6 +91,9 @@ export type AgentLoopProps = {
   children?: ReactNode;
   /** Formats a time – 12s, 2m 05s by default */
   formatTime?: (ms: number) => string;
+  /** code-maxxer: the labels of the toggle under a step's cut description in its card */
+  moreLabel?: string;
+  lessLabel?: string;
   className?: string;
 };
 
@@ -389,7 +394,7 @@ type Box = { s: LoopStep; i: number; x: number; y: number; w: number };
 type Arc = { l: LoopBack; id: string; from: Box; to: Box; d: string; head: string; chip: [number, number]; room: number };
 type Link = { i: number; head: string };
 
-export function AgentLoop({ steps, loops = [], artifacts = [], title = "Agent loop", subtitle, logo, iteration, onSelect, children, formatTime = took, className }: AgentLoopProps) {
+export function AgentLoop({ steps, loops = [], artifacts = [], title = "Agent loop", subtitle, logo, iteration, onSelect, children, formatTime = took, moreLabel = "Show more", lessLabel = "Show less", className }: AgentLoopProps) {
   const root = useRef<HTMLElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(0);
@@ -560,6 +565,18 @@ export function AgentLoop({ steps, loops = [], artifacts = [], title = "Agent lo
   };
 
   const openStep = open?.kind === "step" ? layout.boxes.find((b) => b.s.id === open.id) : undefined;
+  // code-maxxer: the step's description cut at four lines, the rest behind a toggle
+  const [fullText, setFullText] = useState(false);
+  const [longText, setLongText] = useState(false);
+  const textRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => setFullText(false), [open?.id]);
+  // Measured after every render: the card opens in the top layer, so the cut shows only once it is there
+  useLayoutEffect(() => {
+    const p = textRef.current;
+    if (!p || fullText) return;
+    const cut = p.scrollHeight > p.clientHeight + 1;
+    if (cut !== longText) setLongText(cut);
+  });
   const openArc = open?.kind === "loop" ? layout.arcs.find((a) => a.id === open.id) : undefined;
   const openArt = open?.kind === "art" ? artifacts.find((a) => a.id === open.id) : undefined;
   const toggle = (kind: "step" | "loop" | "art", id: string, el: HTMLElement, kb: boolean, item: Parameters<NonNullable<AgentLoopProps["onSelect"]>>[0]) => {
@@ -822,9 +839,16 @@ export function AgentLoop({ steps, loops = [], artifacts = [], title = "Agent lo
             </p>
           ) : null}
           {openStep.s.summary ? (
-            <p className="ui-alp__card-text" dir="auto">
-              {openStep.s.summary}
-            </p>
+            <div>
+              <p ref={textRef} className="ui-alp__card-text" style={fullText ? { display: "block", WebkitLineClamp: "unset", maxHeight: 240, overflowY: "auto" } : undefined} dir="auto">
+                {openStep.s.summary}
+              </p>
+              {longText || fullText ? (
+                <Button size="sm" variant="ghost" className="ui-alp__card-more" iconRight={<ChevronDown size={13} style={{ transform: fullText ? "rotate(180deg)" : undefined, transition: "transform 160ms ease" }} />} onClick={() => setFullText(!fullText)}>
+                  {fullText ? lessLabel : moreLabel}
+                </Button>
+              ) : null}
+            </div>
           ) : null}
           {openStep.s.tools?.length ? (
             <ul className="ui-alp__card-tools" aria-label="Tools">
@@ -1146,6 +1170,7 @@ const css = /* css */ `
 .ui-alp__card-who { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--ui-alp-ink); }
 .ui-alp__card-who > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ui-alp__card-text { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.ui-alp__card-more { margin: 4px 0 0 -8px; }
 .ui-alp__card-muted { min-width: 0; overflow: hidden; color: var(--ui-alp-muted); white-space: nowrap; text-overflow: ellipsis; }
 .ui-alp__card-route { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--ui-alp-muted); }
 .ui-alp__card-route > span { min-width: 0; overflow: hidden; color: var(--ui-alp-ink); font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }

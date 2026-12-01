@@ -1,10 +1,10 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, FolderPlus, GitBranchPlus, MessageSquare } from 'lucide-react'
 import { EmptyState } from '../affect/empty-state'
 import { Spinner } from '../affect/spinner'
 import { ChatIndex } from './ChatIndex'
 import { actions, getState, useStore } from '@/lib/store'
-import { Composer } from './Composer'
+import { Composer, type DesignerComposer } from './Composer'
 import { PaneToggle } from './PaneToggle'
 import { PageHeader } from './PageHeader'
 import { MessageView } from './Message'
@@ -14,6 +14,7 @@ import { NewWorkspaceDialog } from './NewWorkspaceDialog'
 import { EditorPanes, EditorTabs } from './editor/EditorTabs'
 import { BranchTabs } from './BranchTabs'
 import { t } from '@/lib/i18n'
+import { cn } from '@/lib/utils'
 import { PushBlock } from './PushBlock'
 import type { PushRequest } from '@shared/types'
 
@@ -111,9 +112,20 @@ function Shortcut({ keys, label }: { keys: string[]; label: string }) {
   )
 }
 
-function Chat({ wsId }: { wsId: string }) {
+/** A branch's chat with its prompt; Design mode reuses it for the designer agent (its own prompt heading and controls). */
+export function Chat({ wsId, designer }: { wsId: string; designer?: DesignerComposer }) {
   const messages = useStore((s) => s.messages[wsId]) ?? EMPTY
   const pushes = useStore((s) => s.pushes[wsId]) ?? EMPTY_PUSHES
+  // Each push goes with the message that was the latest when the agent asked for it
+  const pushesOf = useMemo(() => {
+    const out: Record<string, PushRequest[]> = {}
+    for (const r of pushes) {
+      let at = -1
+      messages.forEach((m, i) => r.at >= m.at && (i === messages.length - 1 || r.at < messages[i + 1].at) && (at = i))
+      if (at >= 0) (out[messages[at].id] ??= []).push(r)
+    }
+    return out
+  }, [pushes, messages])
   const page = useStore((s) => s.pages[wsId])
   const ws = useStore((s) => s.workspaces.find((w) => w.id === wsId)) ?? null
   const scroller = useRef<HTMLDivElement>(null)
@@ -205,7 +217,12 @@ function Chat({ wsId }: { wsId: string }) {
     <>
       <div className="relative min-h-0 flex-1">
         <div ref={scroller} onScroll={onScroll} className="h-full overflow-y-auto overscroll-contain [overflow-anchor:auto]">
-          {messages.length === 0 ? (
+          {messages.length === 0 && designer ? (
+            // Design mode: the question itself, where the chat will be
+            <div className="grid h-full place-items-center px-6">
+              <h2 className="text-center text-[38px] font-semibold leading-[1.15] tracking-[-0.02em] text-ink">{designer.heading}</h2>
+            </div>
+          ) : messages.length === 0 ? (
             <div className="grid h-full place-items-center px-6">
               <EmptyState
                 bare
@@ -215,7 +232,7 @@ function Chat({ wsId }: { wsId: string }) {
               />
             </div>
           ) : (
-            <div ref={content} className="mx-auto flex max-w-[760px] flex-col gap-6 pb-8 pl-6 pr-10 pt-6">
+            <div ref={content} className={cn('mx-auto flex max-w-[760px] flex-col gap-6 pb-8 pt-6', designer ? 'px-4' : 'pl-6 pr-10')}>
               {page?.hasOlder && (
                 <div className="flex justify-center py-2 text-[12px] text-mute">{page.loading ? <Spinner size={13} /> : t('Scroll up for earlier messages')}</div>
               )}
@@ -224,12 +241,10 @@ function Chat({ wsId }: { wsId: string }) {
                 // content-visibility clips to the box: the side padding leaves room for the copy button and its tooltip.
                 <Fragment key={m.id}>
                   <div data-mid={m.id} className="-mx-4 px-4 pt-1" style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 240px' }}>
-                    <MessageView m={m} />
+                    <MessageView m={m} pushes={m.role === 'assistant' ? pushesOf[m.id] : undefined} />
                   </div>
-                  {/* Pushes the agent asked for while this message was the latest */}
-                  {pushes
-                    .filter((r) => r.at >= m.at && (i === messages.length - 1 || r.at < messages[i + 1].at))
-                    .map((r) => <PushBlock key={r.id} r={r} />)}
+                  {/* Pushes after a message of yours (no answer yet to place them in) */}
+                  {m.role === 'user' && pushesOf[m.id]?.map((r) => <PushBlock key={r.id} r={r} />)}
                 </Fragment>
               ))}
               {page?.hasNewer && <div className="flex justify-center py-2"><Spinner size={13} /></div>}
@@ -246,8 +261,8 @@ function Chat({ wsId }: { wsId: string }) {
           </button>
         )}
       </div>
-      <div className="mx-auto w-full max-w-[760px] px-6 pb-4">
-        <Composer key={ws?.id ?? 'none'} ws={ws} autoFocus />
+      <div className={designer ? 'relative w-full px-3 pb-3' : 'mx-auto w-full max-w-[760px] px-6 pb-4'}>
+        <Composer key={ws?.id ?? 'none'} ws={ws} autoFocus designer={designer} />
       </div>
     </>
   )

@@ -15,8 +15,8 @@ export type FilesState = {
   version: number
 }
 
-export type View = 'chat' | 'issues' | 'pipelines' | 'agents' | 'brain' | 'settings' | 'recon' | 'design' | 'security' | 'review' | 'automations' | 'docs' | 'database'
-export type SettingsSection = 'general' | 'providers' | 'agents' | 'skills' | 'mcp' | 'github' | 'exchange' | 'license' | 'about' | `project:${string}`
+export type View = 'chat' | 'issues' | 'pipelines' | 'agents' | 'brain' | 'settings' | 'recon' | 'design' | 'security' | 'review' | 'automations' | 'docs' | 'database' | 'designer'
+export type SettingsSection = 'general' | 'providers' | 'agents' | 'skills' | 'imagegen' | 'mcp' | 'github' | 'exchange' | 'license' | 'about' | `project:${string}`
 /** Tabs of the right drawer; more icons will join. */
 export type RightTab = 'jobs' | 'changes' | 'files' | 'scm' | 'plans' | 'learning' | 'report' | 'schedule' | 'browser' | 'terminal'
 
@@ -38,6 +38,8 @@ export type Editors = { tabs: EditorTab[]; active: string | null }
 
 type State = {
   view: View
+  /** Design mode: the feature open on its board (null: the list) */
+  designFeature: string | null
   agents: Agent[]
   folders: ProjectFolder[]
   spaces: Space[]
@@ -98,6 +100,7 @@ type State = {
 
 let state: State = {
   view: 'chat',
+  designFeature: null,
   agents: [],
   folders: [],
   spaces: [],
@@ -244,6 +247,9 @@ function onEvent(e: EngineEvent) {
       if (!state.projects.some((p) => p.id === e.workspace.projectId)) void window.cm.listProjects().then((projects) => set({ projects }))
       break
     }
+    case 'workspace-gone':
+      set({ workspaces: state.workspaces.filter((w) => w.id !== e.workspaceId) })
+      break
     case 'browser-open':
       // The agent gets its own page; the panel comes forward only for the branch the user is on
       if (!state.browserWs.includes(e.workspaceId)) set({ browserWs: [...state.browserWs, e.workspaceId] })
@@ -348,6 +354,9 @@ async function mutateLearning(projectId: string, patch: (l: LearningState) => Le
   // The server's version (it also fires a 'learning' event).
   void actions.loadLearning(projectId)
 }
+
+/** The Work branch open before Design mode, to go back to */
+let workWs: string | null = null
 
 export const actions = {
   async init() {
@@ -637,15 +646,28 @@ export const actions = {
   setView(view: View) {
     set({ view })
   },
+  /** Design mode: the list of features (null) or one feature's board */
+  openDesigner(featureId: string | null) {
+    // The Work branch to come back to: the one open when Design mode was entered (inside it, the designer's chats get selected)
+    if (state.view !== 'designer') workWs = state.selectedWs
+    set({ view: 'designer', designFeature: featureId })
+  },
+  /** Back to Work mode: the branch that was open before Design mode */
+  backToWork() {
+    const back = workWs && state.workspaces.some((w) => w.id === workWs) ? workWs : null
+    if (back) void actions.selectWorkspace(back)
+    else set({ view: 'chat', selectedWs: null })
+  },
   async reloadPipelines() {
     set({ pipelines: await window.cm.listPipelines() })
   },
   async reloadAgents() {
     set({ agents: await window.cm.listAgents() })
   },
-  async selectWorkspace(id: string) {
+  /** stay: load the branch's chat without leaving the page (Design mode's designer chat) */
+  async selectWorkspace(id: string, stay?: boolean) {
     const ws = state.workspaces.find((w) => w.id === id)
-    set({ selectedWs: id, view: 'chat', selectedProject: ws?.projectId ?? state.selectedProject })
+    set({ selectedWs: id, ...(stay ? {} : { view: 'chat' as View }), selectedProject: ws?.projectId ?? state.selectedProject })
     if (!loaded.has(id)) {
       loaded.add(id)
       const [page, runs, index] = await Promise.all([

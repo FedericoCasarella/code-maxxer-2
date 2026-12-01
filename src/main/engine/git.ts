@@ -55,6 +55,11 @@ export async function remoteInfo(repo: string): Promise<{ owner: string; name: s
   return m ? { host: m[1], owner: m[2], name: m[3] } : null
 }
 
+/** Whether the repo still has this local branch. */
+export async function branchExists(repo: string, branch: string): Promise<boolean> {
+  return git(repo, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`).then(() => true, () => false)
+}
+
 /** Remove a code-maxxer worktree and its cm/ branch (never the main checkout). */
 export async function removeWorktree(repo: string, path: string, branch: string): Promise<void> {
   try {

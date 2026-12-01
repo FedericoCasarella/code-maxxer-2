@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 import { ShimmerText } from '../affect/shimmer-loader'
 import { fileIcon } from './FilesPanel'
 import { Marquee } from './Marquee'
-import { Shot, ShotDialog } from './Shot'
+import { Shot, ShotGallery } from './Shot'
 import { t } from '@/lib/i18n'
 
 type Tool = Extract<Block, { kind: 'tool' }>
@@ -191,21 +191,24 @@ function chipOf(tl: Tool): { key: string; icon: ReactNode; label: string; path?:
 
 const IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i
 
-/** An image the agent read, loaded from disk. */
-function ImageRead({ path, label }: { path: string; label: string }) {
+/** The images the agent read, loaded from disk: a click opens them in a gallery, ← and → between them. */
+function ImageReads({ list }: { list: { key: string; path: string; label: string }[] }) {
   // null while loading, undefined when it can't be shown (gone, too big).
-  const [src, setSrc] = useState<string | null | undefined>(null)
-  const [big, setBig] = useState(false)
+  const [src, setSrc] = useState<Record<string, string | null | undefined>>({})
+  const [big, setBig] = useState<number | null>(null)
   useEffect(() => {
     let live = true
-    void window.cm.imageData(path).then((d) => live && setSrc(d ?? undefined))
+    for (const c of list) void window.cm.imageData(c.path).then((d) => live && setSrc((x) => ({ ...x, [c.path]: d ?? undefined })))
     return () => void (live = false)
-  }, [path])
-  if (src === undefined) return null
+  }, [list.map((c) => c.path).join('|')])
+  const shown = list.filter((c) => src[c.path] !== undefined || !(c.path in src))
+  const gallery = shown.filter((c) => src[c.path]).map((c) => ({ src: src[c.path]!, title: c.label }))
   return (
     <>
-      <Shot src={src} caption={label} onOpen={() => setBig(true)} />
-      {big && src && <ShotDialog src={src} title={label} onClose={() => setBig(false)} />}
+      {shown.map((c) => (
+        <Shot key={c.key} src={src[c.path] ?? null} caption={c.label} onOpen={() => setBig(gallery.findIndex((g) => g.src === src[c.path]))} />
+      ))}
+      {big !== null && big >= 0 && <ShotGallery images={gallery} start={big} onClose={() => setBig(null)} />}
     </>
   )
 }
@@ -228,7 +231,7 @@ function SearchRow({ tools }: { tools: Tool[] }) {
       <Label live={live}>{live ? t('Searching') : reads === tools.length ? (reads === 1 ? t('Read 1 file') : t('Read {n} files', { n: reads })) : t('Searched')}</Label>
       {images.length > 0 && (
         <div className="-mx-1 mt-1.5 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:thin]">
-          {images.map((c) => <ImageRead key={c.key} path={c.path!} label={c.label} />)}
+          <ImageReads list={images.map((c) => ({ key: c.key, path: c.path!, label: c.label }))} />
         </div>
       )}
       {rest.length > 0 && <div className="mt-1.5 flex flex-wrap items-center gap-1.5">

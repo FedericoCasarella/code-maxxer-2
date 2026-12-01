@@ -137,6 +137,9 @@ body {
 :root.dark .ui-dlg { --ui-dlg-tray: #141416; }
 /* Same for cards floating over the app (the update popup): an opaque tray, nothing shows through. */
 :root.dark .cm-float .ui-crd { --ui-crd-tray: #141416; }
+/* The agent's questions (affectUI Approval Gates): an opaque tray, so the cards stacked behind don't show through */
+:root.dark .ui-gate { --ui-gate-tray: #19191c; --ui-gate-fill: #2c2c30; }
+:root.dark .cm-float .ui-seg { --ui-seg-tray: #141416; }
 
 /* A plan opened from the chat: a short ring so the eye finds it in the side panel. */
 @keyframes cm-flash { 0%, 60% { box-shadow: 0 0 0 2px var(--color-accent); } 100% { box-shadow: 0 0 0 2px transparent; } }
@@ -200,6 +203,8 @@ body {
 .cm-job-wrap > * { min-height: 0; overflow: hidden; }
 .cm-job-wrap[data-leaving] { grid-template-rows: 0fr; opacity: 0; margin-top: -12px; }
 @media (prefers-reduced-motion: reduce) { .cm-job-wrap { transition: none; } .ui-agm.cm-job .ui-agm__step[data-state="running"] .ui-agm__step-label { animation: none; } }
+/* A question in the well rolls by (Marquee): it takes the room left instead of its own width */
+.ui-agm.cm-job .ui-agm__well[data-status="waiting"] .ui-agm__task { flex: 1 1 auto; }
 .ui-agm.cm-job .ui-agm__brief { display: block; margin: 2px 2px 8px; font-size: 12.5px; line-height: 17px; color: var(--ui-agm-text); }
 /* long one-line texts slide (Marquee) instead of an ellipsis */
 .ui-agm.cm-job :is(.ui-agm__name, .ui-agm__role, .ui-agm__task, .ui-agm__step-label) { text-overflow: clip; }
@@ -248,6 +253,20 @@ body {
 
 /* Report: the KPI chart as wide as the panel, like the cards around it */
 .ui-kpi.cm-full { max-width: none; }
+
+/* Work ↔ Design crossfade around the whole app: its layers fill the window */
+.ui-bx.cm-fill > .ui-bx__layer { height: 100%; }
+.ui-bx.cm-fill > .ui-bx__layer--out { inset: 0; width: auto !important; }
+
+/* Design mode's floor behind the first prompt: softer, and stretched up to fill its box (it scales with the width) */
+.ui-gf.cm-floor { --ui-gf-bg: var(--color-bg); opacity: 0.35; -webkit-mask-image: linear-gradient(to top, #000 55%, transparent); mask-image: linear-gradient(to top, #000 55%, transparent); }
+.ui-gf.cm-floor .ui-gf-layer { transform: scaleY(2.2); transform-origin: 50% 100%; }
+
+/* Design mode's image provider picker (affectUI Model Picker): no speed/quality/cost columns, bigger brand icons */
+.ui-mdp.cm-providers .ui-mdp__cols, .ui-mdp.cm-providers .ui-mdp__varies { display: none; }
+.ui-mdp.cm-providers .ui-mdp__option .ui-mdp__glyph { width: 30px; height: 30px; border-radius: 8px; }
+.ui-mdp.cm-providers .ui-mdp__option .ui-mdp__glyph > svg, .ui-mdp.cm-providers .ui-mdp__option .ui-mdp__glyph > img { width: 20px; height: 20px; }
+.ui-mdp.cm-providers .ui-mdp__trigger .ui-mdp__glyph > svg, .ui-mdp.cm-providers .ui-mdp__trigger .ui-mdp__glyph > img { width: 16px; height: 16px; }
 
 /* Chat plan: full width of the message column */
 .ui-pl.cm-plan-full { max-width: none; }

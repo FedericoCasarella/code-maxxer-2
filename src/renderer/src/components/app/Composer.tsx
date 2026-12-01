@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Marquee } from './Marquee'
 import { autoformat, backspaceInList, enterInList, indentInList, toMarkdown } from '@/lib/listEditing'
-import { ArrowUp, BrainCircuit, CalendarClock, ChevronDown, Clock, Ellipsis, Folder, Gauge, GitBranch, Mic, Plus, Shield, ShieldCheck, Square, Sunrise, Workflow, Zap } from 'lucide-react'
+import { ArrowUp, BrainCircuit, Code, Settings, TriangleAlert, ListChecks, Palette, CalendarClock, ChevronDown, Clock, Ellipsis, Folder, Gauge, GitBranch, Mic, Plus, Shield, ShieldCheck, Square, Sunrise, Workflow, Zap } from 'lucide-react'
 import { Popover } from '../affect/popover'
 import { ScheduleDialog } from './ScheduleDialog'
 import type { Attachment, ExecMode, SendOptions, Workspace } from '@shared/types'
-import { actions, useStore } from '@/lib/store'
+import { actions, getState, useStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { DropdownMenu, type DropdownMenuItem } from '../affect/dropdown-menu'
+import { SegmentedControl } from '../affect/segmented-control'
+import { Tooltip } from '../affect/tooltip'
+import { Card, CardFooter, CardHeader } from '../affect/card'
+import { Button } from '../affect/button'
 import { IconButton } from '../affect/icon-button'
 import { BranchPicker } from './BranchPicker'
 import { ChatModelPicker, ModelSelect, providerOf } from './ModelSelect'
@@ -31,7 +35,7 @@ const EFFORTS = [
   { id: 'high', label: 'High' }
 ] as const
 
-type Prefs = { model: string; effort: SendOptions['effort']; mode: ExecMode; fullAccess: boolean }
+type Prefs = { model: string; effort: SendOptions['effort']; mode: ExecMode; fullAccess: boolean; planFirst?: boolean }
 const PREFS_KEY = 'cm2.composer'
 export function loadPrefs(): Prefs {
   const defaults: Prefs = { model: MODELS[0].id, effort: 'medium', mode: { kind: 'direct' }, fullAccess: true }
@@ -65,7 +69,10 @@ function readDraft(wsId: string | undefined): Draft {
   }
 }
 
-export function Composer({ ws, autoFocus, onSent }: { ws: Workspace | null; autoFocus?: boolean; onSent?: (wsId: string) => void }) {
+/** Design mode's chat: the same prompt with a heading, its own controls (the image provider) and a block when it can't run. */
+export type DesignerComposer = { heading: string; controls: ReactNode; blocked?: { title: string; text: string; action: { label: string; onClick: () => void } } | null }
+
+export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | null; autoFocus?: boolean; onSent?: (wsId: string) => void; designer?: DesignerComposer }) {
   const pipelines = useStore((s) => s.pipelines)
   const project = useStore((s) => s.projects.find((p) => p.id === ws?.projectId))
   const projects = useStore((s) => s.projects)
@@ -181,13 +188,16 @@ export function Composer({ ws, autoFocus, onSent }: { ws: Workspace | null; auto
     setText('')
   }
 
-  const canSend = !!ws && (!!text.trim() || att.attachments.length > 0 || picks.length > 0) && att.ready && !dict.active
+  const canSend = !!ws && (!!text.trim() || att.attachments.length > 0 || picks.length > 0) && att.ready && !dict.active && !designer?.blocked
   const submit = () => {
     if (!ws || !canSend) return
     const body =
       (text.trim() || (picks.length && !att.attachments.length ? 'Look at these elements.' : att.attachments.length === 1 ? 'See the attached file.' : 'See the attached files.')) + picksText(picks)
     // While the agent works this lands in the queue (shown above the prompt).
-    void window.cm.send({ workspaceId: ws.id, text: toMarkdown(body), ...prefs, ...(att.attachments.length ? { attachments: att.attachments } : {}) })
+    // The designer agent always acts directly, never plans first
+    // Plan isn't available yet: never plan first
+    const how = designer ? { ...prefs, mode: { kind: 'direct' as const }, planFirst: false } : { ...prefs, planFirst: false }
+    void window.cm.send({ workspaceId: ws.id, text: toMarkdown(body), ...how, ...(att.attachments.length ? { attachments: att.attachments } : {}) })
     window.dispatchEvent(new CustomEvent('cm-sent', { detail: ws.id }))
     setText('')
     att.clear()
@@ -227,6 +237,27 @@ export function Composer({ ws, autoFocus, onSent }: { ws: Workspace | null; auto
                 }))
               ]
   const effortItems: DropdownMenuItem[] = EFFORTS.map((e) => ({ label: t(e.label), type: 'radio' as const, checked: e.id === prefs.effort, onSelect: () => setPrefs({ effort: e.id }) }))
+
+  // Design mode with no image provider: no prompt, only the way to connect one
+  if (designer?.blocked)
+    return (
+      // cm-float: an opaque tray, the floor behind doesn't show through
+      <div className="cm-float w-full">
+        <Card className="cm-in">
+          <CardHeader icon={<TriangleAlert size={15} className="text-warn" />} title={designer.blocked.title} description={designer.blocked.text} />
+          <CardFooter>
+            <span className="ms-auto flex">
+              <Button size="sm" iconRight={<Settings size={13} />} onClick={designer.blocked.action.onClick}>
+                {designer.blocked.action.label}
+              </Button>
+            </span>
+          </CardFooter>
+        </Card>
+        <div className="mt-3 flex justify-end px-2">
+          <ModeSelect value="design" />
+        </div>
+      </div>
+    )
 
   return (
     <div className="w-full">
@@ -368,12 +399,12 @@ export function Composer({ ws, autoFocus, onSent }: { ws: Workspace | null; auto
                 width={240}
                 items={[
                   { label: prefs.fullAccess ? t('Full access') : t('Accept edits'), icon: prefs.fullAccess ? <Shield size={14} /> : <ShieldCheck size={14} />, submenu: accessItems },
-                  { label: pipeline ? pipeline.name : prefs.mode.kind === 'sentient' ? t('Sentient') : t('Direct'), icon: pipeline ? <Workflow size={14} /> : prefs.mode.kind === 'sentient' ? <BrainCircuit size={14} /> : <Zap size={14} />, submenu: modeItems },
+                  ...(designer ? [] : [{ label: pipeline ? pipeline.name : prefs.mode.kind === 'sentient' ? t('Sentient') : t('Direct'), icon: pipeline ? <Workflow size={14} /> : prefs.mode.kind === 'sentient' ? <BrainCircuit size={14} /> : <Zap size={14} />, submenu: modeItems }]),
                   ...(providerOf(prefs.model) !== 'opencode' ? [{ label: t('Effort · {level}', { level: t(effort.label) }), icon: <Gauge size={14} />, submenu: effortItems }] : [])
                 ]}
                 trigger={({ triggerProps }) => <IconButton {...triggerProps} label={t('More options')} size="sm" icon={<Ellipsis size={16} />} />}
               />
-            ) : (
+            ) : designer ? null : (
               // The code-maxxer twist: act directly, or hand the request to a pipeline the agent executes.
               <DropdownMenu
                 side="top"
@@ -397,6 +428,7 @@ export function Composer({ ws, autoFocus, onSent }: { ws: Workspace | null; auto
               />
             )}
 
+            {designer?.controls}
             <ChatModelPicker value={prefs.model} onChange={pickModel} />
             {/* OpenCode models carry their own variant; effort applies to Claude and Codex. */}
             {!narrow && providerOf(prefs.model) !== 'opencode' && (
@@ -451,7 +483,12 @@ export function Composer({ ws, autoFocus, onSent }: { ws: Workspace | null; auto
           {dict.error}
         </button>
       )}
-      {ws && (
+      {designer && (
+        <div className="cm-float mt-2 flex justify-end px-2">
+          <ModeSelect value="design" />
+        </div>
+      )}
+      {ws && !designer && (
         <div className="mt-2 flex items-center gap-3 px-2 text-[11.5px] text-mute">
           <span className="flex min-w-0 max-w-[40%] items-center gap-1.5">
             <Folder size={12} className="shrink-0" />
@@ -471,6 +508,8 @@ export function Composer({ ws, autoFocus, onSent }: { ws: Workspace | null; auto
             </span>
           ))}
           <div className="flex-1" />
+          {/* Plan (soon), Design (Design mode), Work (acts right away) */}
+          <ModeSelect value="work" />
           {scheduledHere > 0 && (
             <button
               onClick={() => actions.showRight('schedule')}
@@ -526,3 +565,42 @@ function MenuRow({ icon, label, kbd, onClick, disabled }: { icon: React.ReactNod
   )
 }
 
+
+/** Plan · Design · Work under the prompt: Design opens Design mode; Plan isn't there yet (a tooltip says so). */
+/** Design from a branch a feature lives on (its branch, or the one it's built on): that feature; elsewhere the list. */
+async function openDesign() {
+  const ws = getState().selectedWs
+  const all = ws ? await window.cm.designer.list().catch(() => []) : []
+  actions.openDesigner(all.find((f) => f.branchWorkspaceId === ws || f.devWorkspaceId === ws)?.id ?? null)
+}
+
+function ModeSelect({ value }: { value: 'design' | 'work' }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [plan, setPlan] = useState<{ left: number; width: number; height: number } | null>(null)
+  // A disabled button gets no pointer: a see-through spot over Plan carries its tooltip
+  useLayoutEffect(() => {
+    const el = box.current?.querySelector<HTMLElement>('.ui-seg__opt')
+    if (el) setPlan({ left: el.offsetLeft, width: el.offsetWidth, height: el.offsetHeight })
+  }, [])
+  return (
+    <div ref={box} className="relative shrink-0">
+      <SegmentedControl
+        size="sm"
+        value={value}
+        onChange={(v) => (v === value ? undefined : v === 'design' ? void openDesign() : actions.backToWork())}
+        aria-label={t('Mode')}
+        options={[
+          // Mode names, the same in every language
+          { value: 'plan', label: 'Plan', icon: <ListChecks size={13} />, disabled: true },
+          { value: 'design', label: 'Design', icon: <Palette size={13} /> },
+          { value: 'work', label: 'Work', icon: <Code size={13} /> }
+        ]}
+      />
+      {plan && (
+        <Tooltip content={t('Available soon')}>
+          <span tabIndex={-1} aria-hidden="true" className="absolute top-1/2 -translate-y-1/2 cursor-not-allowed" style={{ left: plan.left, width: plan.width, height: plan.height }} />
+        </Tooltip>
+      )}
+    </div>
+  )
+}

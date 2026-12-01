@@ -66,7 +66,7 @@ export type AgentMonitorProps = {
   /** What the run has cost so far, in USD */
   cost?: number;
   /** While it's waiting on you: what it wants to do, the exact command, the tool's logo */
-  ask?: { title: string; command?: string; icon?: ReactNode };
+  ask?: { title: string; command?: string; icon?: ReactNode; /** code-maxxer: the answers' own words on the two buttons, for a question (default Allow / Decline) */ allow?: string; decline?: string };
   /** Once it's finished: what came of it */
   outcome?: { added?: number; removed?: number; files?: number; note?: string };
   /** When it failed: what went wrong, in a few words */
@@ -395,7 +395,8 @@ export function AgentMonitor({
             node: (
               <>
                 {ask?.icon && <span className="ui-agm__tile">{ask.icon}</span>}
-                <span className="ui-agm__task">{ask?.title ?? "Waiting on you"}</span>
+                {/* code-maxxer: a long question rolls by (Marquee) instead of being cut */}
+                <Marquee className="ui-agm__task" delay={300} hoverTarget=".ui-agm__panel">{ask?.title ?? "Waiting on you"}</Marquee>
                 {ask?.command && (
                   <code className="ui-agm__code" title={ask.command}>
                     {ask.command}
@@ -625,12 +626,12 @@ export function AgentMonitor({
               <>
                 {onDecline && (
                   <button type="button" className="ui-agm__btn" onClick={onDecline}>
-                    {tr("Decline")} <kbd>Esc</kbd>
+                    {ask?.decline ?? tr("Decline")} <kbd>Esc</kbd>
                   </button>
                 )}
                 {onAllow && (
                   <button type="button" className="ui-agm__btn ui-agm__btn--go" onClick={onAllow}>
-                    {tr("Allow")} <kbd>⏎</kbd>
+                    {ask?.allow ?? tr("Allow")} <kbd>⏎</kbd>
                   </button>
                 )}
               </>
