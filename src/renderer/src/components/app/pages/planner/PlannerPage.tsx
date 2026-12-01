@@ -552,8 +552,8 @@ function Collapse({ children }: { children: ReactNode }) {
   )
 }
 
-/** The tray above a comment: where it is and who wrote it */
-function CommentTop({ c, anchored }: { c: BriefComment; anchored: boolean }) {
+/** The tray above a comment: where it is and who wrote it (a CardTop element itself, so Card puts it on the tray) */
+const commentTop = (c: BriefComment, anchored: boolean) => {
   return (
     <CardTop>
       {c.quote ? <TextQuote size={12} className="shrink-0" /> : <FileText size={12} className="shrink-0" />}
@@ -598,7 +598,7 @@ function ResolvedCard({ c, anchored, onFocus }: { c: BriefComment; anchored: boo
   const [open, setOpen] = useState(false)
   return (
     <Card className="shrink-0">
-      {open && <CommentTop c={c} anchored={anchored} />}
+      {open && commentTop(c, anchored)}
       {open ? (
         <CommentBody c={c} anchored={anchored} onFocus={onFocus} readOnly />
       ) : (
@@ -634,7 +634,7 @@ function CommentCard({ c, picked, pulse, anchored, onFocus }: { c: BriefComment;
   const suggests = c.suggestion != null && !!c.quote
   return (
     <Card id={`comment-${c.id}`} selected={picked} className={`shrink-0 scroll-mt-4 ${pulse ? 'cm-comment-flash' : ''}`}>
-      <CommentTop c={c} anchored={anchored} />
+      {commentTop(c, anchored)}
       <CommentBody c={c} anchored={anchored} onFocus={onFocus} diff={diff} />
       {/* Every action of the comment, on the card's tray */}
       <CardFooter className="flex flex-wrap justify-end gap-2">
