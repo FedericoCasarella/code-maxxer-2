@@ -177,6 +177,7 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
   const [showComments, setShowComments] = useState(false)
   const [draft, setDraft] = useState<{ quote: string; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [ask, setAsk] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const editor = useRef<BriefEditorHandle>(null)
 
@@ -258,15 +259,28 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
           <Button size="sm" variant={showComments ? 'secondary' : 'ghost'} iconRight={<MessageSquareText size={13} />} onClick={() => setShowComments((v) => !v)}>
             {open.length ? t('Comments ({n})', { n: open.length }) : t('Comments')}
           </Button>
-          <Tooltip content={why ?? t('The reviewer checks the brief: with nothing to fix it is closed as a new version')}>
+          <Tooltip content={why ?? t('Send the brief to the reviewer')}>
             <span>
-              <Button size="sm" iconRight={<Check size={13} />} loading={busy || reviewing} disabled={!!why || plan.brief.status === 'confirmed'} onClick={() => void run()}>
-                {reviewing ? t('In review') : t('Confirm brief')}
+              <Button size="sm" iconRight={<Check size={13} />} loading={busy || reviewing} disabled={!!why || plan.brief.status === 'confirmed'} onClick={() => setAsk(true)}>
+                {reviewing ? t('In review') : t('Review brief')}
               </Button>
             </span>
           </Tooltip>
         </div>
       </PageHeader>
+      {ask && (
+        <AlertDialog
+          open
+          onOpenChange={(o) => !o && setAsk(false)}
+          title={t('Review the brief?')}
+          description={t('The reviewer reads the brief as it is now and checks it against the codebase. If it finds something missing, unclear or wrong, it leaves comments with suggested rewrites: you resolve them, then send it for review again. If there is nothing to fix, the brief is confirmed as version {n}.', { n: plan.brief.version + 1 })}
+          confirmLabel={t('Review brief')}
+          onConfirm={async () => {
+            setAsk(false)
+            await run()
+          }}
+        />
+      )}
       {error && <div className="mx-6 mt-3 rounded-lg bg-bad/10 px-3 py-2 text-[12px] text-bad">{error}</div>}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <div className="selectable flex min-w-0 flex-1 flex-col overflow-y-auto">

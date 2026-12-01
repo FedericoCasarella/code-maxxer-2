@@ -496,4 +496,8 @@ export default {
   'Write the comment first': 'Scrivi prima il commento',
   'Reviewer': 'Revisore',
   'You': 'Tu',
+  'Review brief': 'Revisiona brief',
+  'Send the brief to the reviewer': 'Manda il brief al revisore',
+  'Review the brief?': 'Revisionare il brief?',
+  'The reviewer reads the brief as it is now and checks it against the codebase. If it finds something missing, unclear or wrong, it leaves comments with suggested rewrites: you resolve them, then send it for review again. If there is nothing to fix, the brief is confirmed as version {n}.': 'Il revisore legge il brief com\'è adesso e lo confronta con la codebase. Se trova qualcosa di mancante, poco chiaro o sbagliato lascia dei commenti con le modifiche proposte: li risolvi e lo rimandi in revisione. Se non c\'è niente da sistemare, il brief viene confermato come versione {n}.',
 }
