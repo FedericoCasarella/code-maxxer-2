@@ -417,6 +417,8 @@ body {
 @media (prefers-reduced-motion: reduce) { .cm-comment-flash { animation: none; background-color: color-mix(in srgb, var(--aui-warning, #f5a524) 12%, var(--color-panel)); } }
 /* A suggestion inside a comment: its own bar (count, arrows, all) is replaced by the comment's footer */
 .cm-diff-bare .ui-df__head { display: none; }
+/* A decided suggestion: shown as it was, nothing to accept or reject */
+.cm-diff-ro { pointer-events: none; }
 /* A passage an open comment is on */
 .cm-rte .cm-anchor { background: color-mix(in srgb, var(--aui-warning, #f5a524) 16%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--aui-warning, #f5a524) 55%, transparent); cursor: pointer; }
 .cm-rte--page .rte-content .ProseMirror { min-height: calc(100vh - 140px); padding: 20px 24px 30vh; }

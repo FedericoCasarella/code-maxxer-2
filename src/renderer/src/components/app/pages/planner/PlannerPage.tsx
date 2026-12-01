@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type Ref } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { ArrowLeft, CalendarDays, ChevronDown, RotateCcw, FileCheck, GanttChart, LoaderCircle, Check, CircleDot, History, FileText, ListChecks, MessageSquareText, TextQuote, MoreHorizontal, Plus, RefreshCw, Shapes, Sparkles, Trash2, X } from 'lucide-react'
+import { ArrowLeft, CalendarDays, CircleCheck, ChevronDown, RotateCcw, FileCheck, GanttChart, LoaderCircle, Check, CircleDot, History, FileText, ListChecks, MessageSquareText, TextQuote, MoreHorizontal, Plus, RefreshCw, Shapes, Sparkles, Trash2, X } from 'lucide-react'
 import type { BriefComment, BriefVersion, Gantt, Plan } from '@shared/planner'
 import { GanttView, type GanttScale } from './GanttView'
 import { SegmentedControl } from '../../../affect/segmented-control'
@@ -499,7 +499,9 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
               {resolved.length > 0 && (
                 <div className="mt-2 flex flex-col gap-2">
                   <div className="text-[12px] text-dim">{t('Resolved ({n})', { n: resolved.length })}</div>
-                  {resolved.map((c) => <ResolvedCard key={c.id} c={c} />)}
+                  {resolved.map((c) => (
+                    <ResolvedCard key={c.id} c={c} anchored={!c.quote || quoteIn(plan.brief.content, c.quote)} onFocus={() => editor.current?.focusQuote(c.quote)} />
+                  ))}
                 </div>
               )}
               {/* Room under the last comment, so any of them can scroll to the top of the column */}
@@ -517,50 +519,57 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
   )
 }
 
-const OUTCOME = {
-  accepted: { label: 'Suggestion accepted', tone: 'success' },
-  edited: { label: 'Accepted with changes', tone: 'success' },
-  rejected: { label: 'Suggestion rejected', tone: 'neutral' },
-  resolved: { label: 'Resolved', tone: 'neutral' }
-} as const
+/** What every comment card shows: where it is, the passage, the comment and the suggested rewrite. readOnly: as it was decided, nothing to click in the diff */
+function CommentBody({ c, anchored, onFocus, diff, readOnly }: { c: BriefComment; anchored: boolean; onFocus: () => void; diff?: Ref<InlineDiffHandle>; readOnly?: boolean }) {
+  const after = readOnly ? c.applied ?? c.suggestion : c.suggestion
+  return (
+    <CardContent className="flex flex-col gap-2">
+      <div className="flex items-center gap-1.5 text-[11.5px] text-dim">
+        {c.quote ? <TextQuote size={12} className="shrink-0" /> : <FileText size={12} className="shrink-0" />}
+        <span>{c.quote ? (anchored ? t('On a passage') : t('On a passage no longer in the brief')) : t('On the whole brief')}</span>
+        <span className="flex-1" />
+        <span>{c.author === 'ai' ? t('Reviewer') : t('You')}</span>
+      </div>
+      {c.quote && (
+        <button onClick={onFocus} disabled={!anchored} className="line-clamp-3 border-l-2 border-line-strong pl-2 text-left text-[12px] text-dim enabled:hover:text-ink">
+          {c.quote}
+        </button>
+      )}
+      <div className="selectable prose-chat text-[13px] leading-relaxed text-ink">
+        <Markdown remarkPlugins={[remarkGfm]}>{c.text}</Markdown>
+      </div>
+      {after != null && c.quote ? (
+        <div className={readOnly ? 'cm-diff-ro' : undefined}>
+          <InlineDiff
+            ref={diff}
+            className="cm-diff-bare"
+            label={readOnly && c.outcome === 'rejected' ? t('Suggestion rejected') : t('Suggested by the reviewer')}
+            // The whole passage as one change, old then new: a sentence or section rewritten, not words picked here and there
+            changes={[{ type: 'change', remove: c.quote, insert: after }]}
+            onDone={readOnly ? undefined : (text) => void window.cm.planner.applyComment(c.id, text)}
+          />
+        </div>
+      ) : null}
+    </CardContent>
+  )
+}
 
-/** A closed comment: the question, big, and what was decided; open, what it changed in the brief (before / after) */
-function ResolvedCard({ c }: { c: BriefComment }) {
+/** A closed comment: folded to its passage with a green check; open, the same card as an open comment, read only */
+function ResolvedCard({ c, anchored, onFocus }: { c: BriefComment; anchored: boolean; onFocus: () => void }) {
   const [open, setOpen] = useState(false)
-  const o = OUTCOME[c.outcome ?? 'resolved']
-  const after = c.applied ?? (c.outcome === 'accepted' ? c.suggestion : null)
-  const changed = !!c.quote && after != null && after !== c.quote
   return (
     <Card className="shrink-0">
-      <CardContent className="flex flex-col gap-3">
-        <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className={`text-left text-[14px] font-medium leading-snug text-ink ${open ? '' : 'line-clamp-2'}`}>
-          {plainLine(c.text)}
-        </button>
-        {open && (
-          <>
-            <div className="selectable prose-chat text-[13px] leading-relaxed text-dim">
-              <Markdown remarkPlugins={[remarkGfm]}>{c.text}</Markdown>
-            </div>
-            {c.quote && (
-              <div className="flex flex-col gap-1.5">
-                <div className="text-[11.5px] font-medium text-dim">{changed ? t('What changed in the brief') : t('The passage')}</div>
-                <div className={`rounded-lg border border-line px-3 py-2 text-[13px] leading-relaxed ${changed ? 'text-mute line-through decoration-bad/60' : 'text-ink'}`}>{c.quote}</div>
-                {changed && <div className="rounded-lg border border-ok/40 bg-ok/10 px-3 py-2 text-[13px] leading-relaxed text-ink">{after}</div>}
-                {c.outcome === 'rejected' && c.suggestion && (
-                  <div className="rounded-lg border border-dashed border-line px-3 py-2 text-[13px] leading-relaxed text-mute">
-                    <span className="mb-1 block text-[11.5px] font-medium">{t('Not applied')}</span>
-                    {c.suggestion}
-                  </div>
-                )}
-              </div>
-            )}
-          </>
-        )}
-      </CardContent>
-      {/* On the tray: what was decided and by whom, then the actions */}
-      <CardFooter className="flex items-center gap-2 text-[11.5px] text-dim">
-        <Badge tone={o.tone}>{t(o.label)}</Badge>
-        <span>{c.author === 'ai' ? t('Reviewer') : t('You')}</span>
+      {open ? (
+        <CommentBody c={c} anchored={anchored} onFocus={onFocus} readOnly />
+      ) : (
+        <CardContent>
+          <button onClick={() => setOpen(true)} aria-expanded={false} className="line-clamp-2 text-left text-[13.5px] font-medium leading-snug text-ink">
+            {c.quote || t('On the whole brief')}
+          </button>
+        </CardContent>
+      )}
+      <CardFooter className="flex items-center gap-2">
+        <CircleCheck size={15} className="shrink-0 text-ok" aria-label={t('Resolved')} />
         <span className="flex-1" />
         {open && (
           <Button size="sm" variant="ghost" iconRight={<RotateCcw size={13} />} onClick={() => void window.cm.planner.resolveComment(c.id, false)}>
@@ -579,41 +588,13 @@ function ResolvedCard({ c }: { c: BriefComment }) {
   )
 }
 
-/** A comment's first line as plain text: its question */
-const plainLine = (md: string) => (md.split('\n').find((l) => l.trim()) ?? '').replace(/^\s*([-*+]|\d+\.|#+|>)\s+/, '').replace(/[*_`]/g, '').trim()
-
 /** One comment (the reviewer's or the user's): the passage, what to fix, the rewrite as a diff to accept or reject; the planner can look at it again. */
 function CommentCard({ c, picked, pulse, anchored, onFocus }: { c: BriefComment; picked: boolean; pulse: boolean; anchored: boolean; onFocus: () => void }) {
   const diff = useRef<InlineDiffHandle>(null)
   const suggests = c.suggestion != null && !!c.quote
   return (
     <Card id={`comment-${c.id}`} selected={picked} className={`shrink-0 scroll-mt-4 ${pulse ? 'cm-comment-flash' : ''}`}>
-      <CardContent className="flex flex-col gap-2">
-        <div className="flex items-center gap-1.5 text-[11.5px] text-dim">
-          {c.quote ? <TextQuote size={12} className="shrink-0" /> : <FileText size={12} className="shrink-0" />}
-          <span>{c.quote ? (anchored ? t('On a passage') : t('On a passage no longer in the brief')) : t('On the whole brief')}</span>
-          <span className="flex-1" />
-          <span>{c.author === 'ai' ? t('Reviewer') : t('You')}</span>
-        </div>
-        {c.quote && (
-          <button onClick={onFocus} disabled={!anchored} className="line-clamp-3 border-l-2 border-line-strong pl-2 text-left text-[12px] text-dim enabled:hover:text-ink">
-            {c.quote}
-          </button>
-        )}
-        <div className="selectable prose-chat text-[13px] leading-relaxed text-ink">
-          <Markdown remarkPlugins={[remarkGfm]}>{c.text}</Markdown>
-        </div>
-        {suggests ? (
-          <InlineDiff
-            ref={diff}
-            className="cm-diff-bare"
-            label={t('Suggested by the reviewer')}
-            // The whole passage as one change, old then new: a sentence or section rewritten, not words picked here and there
-            changes={[{ type: 'change', remove: c.quote, insert: c.suggestion! }]}
-            onDone={(text) => void window.cm.planner.applyComment(c.id, text)}
-          />
-        ) : null}
-      </CardContent>
+      <CommentBody c={c} anchored={anchored} onFocus={onFocus} diff={diff} />
       {/* Every action of the comment, on the card's tray */}
       <CardFooter className="flex flex-wrap justify-end gap-2">
         <Button
