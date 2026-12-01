@@ -12,19 +12,19 @@ import { listModels } from './models'
  */
 
 export const PLANNER_SCHEMA = `
-create table if not exists plans (
+create table if not exists planner_plans (
   id text primary key, project_id text not null references projects(id) on delete cascade,
   name text not null, emoji text not null default '', step text not null default 'brief',
   workspace_id text, created_at timestamptz not null default now(),
   brief text not null default '', brief_status text not null default 'draft', brief_version int not null default 0,
   brief_updated_at timestamptz not null default now()
 );
-create table if not exists plan_brief_versions (
-  plan_id text not null references plans(id) on delete cascade, version int not null, content text not null,
+create table if not exists planner_brief_versions (
+  plan_id text not null references planner_plans(id) on delete cascade, version int not null, content text not null,
   created_at timestamptz not null default now(), primary key (plan_id, version)
 );
-create table if not exists plan_comments (
-  id text primary key, plan_id text not null references plans(id) on delete cascade,
+create table if not exists planner_comments (
+  id text primary key, plan_id text not null references planner_plans(id) on delete cascade,
   author text not null default 'ai', quote text not null default '', text text not null, suggestion text,
   resolved boolean not null default false, created_at timestamptz not null default now()
 );
@@ -45,12 +45,12 @@ const toComment = (r: any): BriefComment => ({
 })
 
 export async function get(id: string): Promise<Plan> {
-  const r = (await pool.query('select * from plans where id=$1', [id])).rows[0]
+  const r = (await pool.query('select * from planner_plans where id=$1', [id])).rows[0]
   if (!r) throw new Error('Plan not found')
   return toPlan(r)
 }
 const planOfWorkspace = async (wsId: string) => {
-  const r = (await pool.query('select * from plans where workspace_id=$1', [wsId])).rows[0]
+  const r = (await pool.query('select * from planner_plans where workspace_id=$1', [wsId])).rows[0]
   return r ? toPlan(r) : null
 }
 
@@ -83,21 +83,21 @@ async function ask(plan: Plan, text: string) {
 /* ---------- Plans ---------- */
 
 export async function list(projectId?: string | null): Promise<Plan[]> {
-  const r = await pool.query('select * from plans where ($1::text is null or project_id=$1) order by created_at desc', [projectId ?? null])
+  const r = await pool.query('select * from planner_plans where ($1::text is null or project_id=$1) order by created_at desc', [projectId ?? null])
   return r.rows.map(toPlan)
 }
 
 export async function create(d: { projectId: string }): Promise<Plan> {
   const id = 'pl_' + randomUUID().slice(0, 8)
   const ws = await plannerChat(d.projectId, 'New plan')
-  await pool.query('insert into plans(id, project_id, name, emoji, workspace_id) values($1,$2,$3,$4,$5)', [id, d.projectId, 'New plan', '🗺️', ws.id])
+  await pool.query('insert into planner_plans(id, project_id, name, emoji, workspace_id) values($1,$2,$3,$4,$5)', [id, d.projectId, 'New plan', '🗺️', ws.id])
   const plan = await get(id)
   await ask(plan, 'Write the first draft of the Project Brief, on your own, from what the project already is: the codebase, its docs and the runs done so far.')
   return plan
 }
 
 export async function update(id: string, patch: { name?: string; emoji?: string }): Promise<Plan> {
-  await pool.query('update plans set name=coalesce($2, name), emoji=coalesce($3, emoji) where id=$1', [id, patch.name?.trim() || null, patch.emoji ?? null])
+  await pool.query('update planner_plans set name=coalesce($2, name), emoji=coalesce($3, emoji) where id=$1', [id, patch.name?.trim() || null, patch.emoji ?? null])
   changed(id)
   return get(id)
 }
@@ -108,7 +108,7 @@ export async function remove(id: string): Promise<void> {
     wiring?.stop(p.workspaceId)
     await db.deleteWorkspace(p.workspaceId)
   }
-  await pool.query('delete from plans where id=$1', [id])
+  await pool.query('delete from planner_plans where id=$1', [id])
   changed(id)
 }
 
@@ -117,7 +117,7 @@ export async function remove(id: string): Promise<void> {
 export async function saveBrief(id: string, content: string): Promise<Plan> {
   // Edited after confirming: a draft again, the next confirmation makes a new version
   await pool.query(
-    "update plans set brief=$2, brief_updated_at=now(), brief_status=case when brief_status='confirmed' and brief<>$2 then 'draft' else brief_status end where id=$1",
+    "update planner_plans set brief=$2, brief_updated_at=now(), brief_status=case when brief_status='confirmed' and brief<>$2 then 'draft' else brief_status end where id=$1",
     [id, content]
   )
   changed(id)
@@ -125,16 +125,16 @@ export async function saveBrief(id: string, content: string): Promise<Plan> {
 }
 
 export async function comments(id: string): Promise<BriefComment[]> {
-  return (await pool.query('select * from plan_comments where plan_id=$1 order by created_at', [id])).rows.map(toComment)
+  return (await pool.query('select * from planner_comments where plan_id=$1 order by created_at', [id])).rows.map(toComment)
 }
 
 const openAiComments = async (id: string) =>
-  Number((await pool.query("select count(*) from plan_comments where plan_id=$1 and author='ai' and not resolved", [id])).rows[0].count)
+  Number((await pool.query("select count(*) from planner_comments where plan_id=$1 and author='ai' and not resolved", [id])).rows[0].count)
 
 export async function review(id: string): Promise<Plan> {
   const p = await get(id)
   if (!p.brief.content.trim()) throw new Error('The brief is empty')
-  await pool.query("update plans set brief_status='review' where id=$1", [id])
+  await pool.query("update planner_plans set brief_status='review' where id=$1", [id])
   changed(id)
   await ask(p, 'REVIEW the Project Brief as it is now (I have edited it). Leave your comments, then close the review.')
   return get(id)
@@ -146,19 +146,19 @@ export async function confirm(id: string): Promise<Plan> {
   if (p.brief.status === 'review') throw new Error('The review is still running')
   if (await openAiComments(id)) throw new Error('Resolve the reviewer\'s comments first')
   const version = p.brief.version + 1
-  await pool.query('insert into plan_brief_versions(plan_id, version, content) values($1,$2,$3)', [id, version, p.brief.content])
-  await pool.query("update plans set brief_status='confirmed', brief_version=$2 where id=$1", [id, version])
+  await pool.query('insert into planner_brief_versions(plan_id, version, content) values($1,$2,$3)', [id, version, p.brief.content])
+  await pool.query("update planner_plans set brief_status='confirmed', brief_version=$2 where id=$1", [id, version])
   changed(id)
   return get(id)
 }
 
 export async function resolveComment(commentId: string, resolved: boolean): Promise<void> {
-  const r = (await pool.query('update plan_comments set resolved=$2 where id=$1 returning plan_id', [commentId, resolved])).rows[0]
+  const r = (await pool.query('update planner_comments set resolved=$2 where id=$1 returning plan_id', [commentId, resolved])).rows[0]
   if (r) changed(r.plan_id)
 }
 
 export async function applyComment(commentId: string, text?: string): Promise<Plan> {
-  const c = (await pool.query('select * from plan_comments where id=$1', [commentId])).rows[0]
+  const c = (await pool.query('select * from planner_comments where id=$1', [commentId])).rows[0]
   if (!c) throw new Error('Comment not found')
   const p = await get(c.plan_id)
   const next = typeof text === 'string' ? text : c.suggestion
@@ -168,7 +168,7 @@ export async function applyComment(commentId: string, text?: string): Promise<Pl
 }
 
 export async function versions(id: string): Promise<BriefVersion[]> {
-  return (await pool.query('select * from plan_brief_versions where plan_id=$1 order by version desc', [id])).rows.map((r) => ({ version: r.version, content: r.content, at: ms(r.created_at) }))
+  return (await pool.query('select * from planner_brief_versions where plan_id=$1 order by version desc', [id])).rows.map((r) => ({ version: r.version, content: r.content, at: ms(r.created_at) }))
 }
 
 /* ---------- The planner agent ---------- */
@@ -250,7 +250,7 @@ export const plannerActions = {
     if (!p) return { text: 'This chat is not a Plan mode plan', error: true }
     const quote = String(a.quote ?? '').trim()
     if (quote && !p.brief.content.includes(quote)) return { text: 'The quote is not in the brief: copy the passage exactly as it is written', error: true }
-    await pool.query('insert into plan_comments(id, plan_id, author, quote, text, suggestion) values($1,$2,$3,$4,$5,$6)', [
+    await pool.query('insert into planner_comments(id, plan_id, author, quote, text, suggestion) values($1,$2,$3,$4,$5,$6)', [
       'pc_' + randomUUID().slice(0, 8), p.id, 'ai', quote, String(a.text ?? ''), a.suggestion == null || a.suggestion === '' ? null : String(a.suggestion)
     ])
     changed(p.id)
@@ -259,7 +259,7 @@ export const plannerActions = {
   async plan_review_done(wsId: string) {
     const p = await planOfWorkspace(wsId)
     if (!p) return { text: 'This chat is not a Plan mode plan', error: true }
-    await pool.query("update plans set brief_status='draft' where id=$1 and brief_status='review'", [p.id])
+    await pool.query("update planner_plans set brief_status='draft' where id=$1 and brief_status='review'", [p.id])
     changed(p.id)
     return { text: 'Review closed: the user resolves your comments, then confirms the brief' }
   }
