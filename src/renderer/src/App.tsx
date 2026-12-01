@@ -80,6 +80,9 @@ export function App() {
    */
   const [dragSide, setDragSide] = useState<'left' | 'right' | null>(null)
   const activeSide = useRef<'left' | 'right' | null>(null)
+  // Set on pointer down, before React re-renders: a heavy page (Plan mode's editor) can deliver the first moves
+  // before dragSide is in the closure, and those must not be taken for keyboard steps (which re-sync the panes)
+  const pointerDrag = useRef(false)
   const leftEl = useRef<HTMLDivElement | null>(null)
   const mainEl = useRef<HTMLDivElement | null>(null)
   const rightEl = useRef<HTMLDivElement | null>(null)
@@ -108,7 +111,7 @@ export function App() {
     if (side === 'left') left.drag(raw)
     else right.drag(raw)
     // Keyboard steps: back in sync right away (a drag syncs when it ends).
-    if (!dragSide) setGen((g) => g + 1)
+    if (!pointerDrag.current) setGen((g) => g + 1)
   }
   // Grabbing one handle must leave the other drawer as it is on screen: if the max clamp is holding it narrower than
   // its stored width, pin it there, so it doesn't take the room this drag frees up.
@@ -122,15 +125,20 @@ export function App() {
     onPointerDownCapture: (e: React.PointerEvent) => {
       if (e.button !== 0) return
       grab(side)
+      pointerDrag.current = true
       setDragSide(side)
     },
     onPointerUpCapture: (e: React.PointerEvent) => {
+      pointerDrag.current = false
       setDragSide(null)
       // The component focuses the handle on press; after a mouse drag that would leave the keyboard focus ring on it.
       const el = e.currentTarget as HTMLElement
       requestAnimationFrame(() => el.blur())
     },
-    onPointerCancelCapture: () => setDragSide(null),
+    onPointerCancelCapture: () => {
+      pointerDrag.current = false
+      setDragSide(null)
+    },
     onKeyDownCapture: () => grab(side),
     // The group's own reset would go back to the synced size, i.e. nowhere: back to the drawer's initial width instead.
     onDoubleClick: () => pane.reset()
