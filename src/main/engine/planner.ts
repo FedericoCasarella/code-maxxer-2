@@ -260,13 +260,21 @@ export const plannerActions = {
     const p = await planOfWorkspace(wsId)
     if (!p) return { text: 'This chat is not a Plan mode plan', error: true }
     await pool.query("update planner_plans set brief_status='draft' where id=$1 and brief_status='review'", [p.id])
+    // Nothing to fix: the brief is confirmed as a new version right away
+    if (!(await openAiComments(p.id))) {
+      await confirm(p.id)
+      return { text: 'Review closed with no comments: the brief is confirmed as a new version' }
+    }
     changed(p.id)
-    return { text: 'Review closed: the user resolves your comments, then confirms the brief' }
+    return { text: 'Review closed: the user resolves your comments, then confirms the brief again' }
   }
 }
 
 /** A review whose run ended without closing it (stopped, failed): the brief goes back to draft. */
 export async function runEnded(wsId: string): Promise<void> {
   const p = await planOfWorkspace(wsId)
-  if (p && p.brief.status === 'review') await plannerActions.plan_review_done(wsId)
+  if (!p || p.brief.status !== 'review') return
+  // Stopped or failed: back to draft, never confirmed on its own
+  await pool.query("update planner_plans set brief_status='draft' where id=$1 and brief_status='review'", [p.id])
+  changed(p.id)
 }

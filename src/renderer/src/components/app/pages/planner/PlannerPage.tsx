@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, CalendarDays, Check, CircleDot, History, ListChecks, MessageSquareText, MoreHorizontal, Plus, Send, Shapes, Sparkles, Trash2 } from 'lucide-react'
+import { ArrowLeft, CalendarDays, Check, CircleDot, History, ListChecks, MessageSquareText, MoreHorizontal, Plus, Shapes, Sparkles, Trash2 } from 'lucide-react'
 import type { BriefComment, BriefVersion, Plan } from '@shared/planner'
 import { actions } from '@/lib/store'
 import { t } from '@/lib/i18n'
@@ -176,7 +176,7 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
   const [comments, setComments] = useState<BriefComment[]>([])
   const [versions, setVersions] = useState<BriefVersion[]>([])
   const [shown, setShown] = useState<BriefVersion | null>(null)
-  const [busy, setBusy] = useState<'review' | 'confirm' | null>(null)
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const editor = useRef<BriefEditorHandle>(null)
 
@@ -204,15 +204,16 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
   const reviewing = plan.brief.status === 'review'
   const empty = !plan.brief.content.trim()
   const why = empty ? t('The brief is empty') : reviewing ? t('The review is still running') : open.length ? t('Resolve the reviewer\'s comments first') : null
-  const run = async (k: 'review' | 'confirm') => {
-    setBusy(k)
+  // Confirming goes through the reviewer: it closes the version itself when there is nothing to fix
+  const run = async () => {
+    setBusy(true)
     setError(null)
     try {
-      setPlan(await (k === 'review' ? window.cm.planner.review(id, t('Review the Project Brief as it is now (I have edited it): leave your comments, then close the review.')) : window.cm.planner.confirm(id)))
+      setPlan(await window.cm.planner.review(id, t('Review the Project Brief as it is now (I have edited it): leave your comments, then close the review.')))
     } catch (e) {
       setError(t(clean(e)))
     } finally {
-      setBusy(null)
+      setBusy(false)
     }
   }
 
@@ -228,25 +229,21 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
         <span className="shrink-0 text-dim">{t('Project Brief')}</span>
         <Badge tone={STATUS[plan.brief.status].tone}>{t(STATUS[plan.brief.status].label)}</Badge>
         <div className="flex-1" />
-        {versions.length > 0 && (
-          <DropdownMenu
-            align="end"
-            width={200}
-            items={versions.map((v) => ({ label: `v${v.version} · ${new Date(v.at).toLocaleString()}`, icon: <History size={14} />, onSelect: () => setShown(v) }))}
-            trigger={({ triggerProps }) => (
-              <Button {...triggerProps} size="sm" variant="ghost" iconRight={<History size={13} />}>
-                {`v${plan.brief.version}`}
-              </Button>
-            )}
-          />
-        )}
-        <Button size="sm" variant="secondary" iconRight={<Send size={13} />} loading={busy === 'review' || reviewing} disabled={empty || reviewing} onClick={() => void run('review')}>
-          {reviewing ? t('In review') : t('Send for review')}
-        </Button>
-        <Tooltip content={why ?? t('Close the brief as a new version')}>
+        {/* The version being written (a draft is the next one), and the confirmed ones to read back */}
+        <DropdownMenu
+          align="end"
+          width={200}
+          items={versions.map((v) => ({ label: `v${v.version} · ${new Date(v.at).toLocaleString()}`, icon: <History size={14} />, onSelect: () => setShown(v) }))}
+          trigger={({ triggerProps }) => (
+            <Button {...triggerProps} size="sm" variant="ghost" disabled={!versions.length} iconRight={<History size={13} />}>
+              {`v${plan.brief.status === 'confirmed' ? plan.brief.version : plan.brief.version + 1}`}
+            </Button>
+          )}
+        />
+        <Tooltip content={why ?? t('The reviewer checks the brief: with nothing to fix it is closed as a new version')}>
           <span>
-            <Button size="sm" iconRight={<Check size={13} />} loading={busy === 'confirm'} disabled={!!why || plan.brief.status === 'confirmed'} onClick={() => void run('confirm')}>
-              {t('Confirm brief')}
+            <Button size="sm" iconRight={<Check size={13} />} loading={busy || reviewing} disabled={!!why || plan.brief.status === 'confirmed'} onClick={() => void run()}>
+              {reviewing ? t('In review') : t('Confirm brief')}
             </Button>
           </span>
         </Tooltip>

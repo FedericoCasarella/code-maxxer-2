@@ -483,4 +483,5 @@ export default {
     'Scrivi da solo la prima bozza del Project Brief partendo da quello che il progetto è già: la codebase, la documentazione e le run fatte finora.',
   'Review the Project Brief as it is now (I have edited it): leave your comments, then close the review.':
     'Rivedi il Project Brief com\'è adesso (l\'ho modificato): lascia i tuoi commenti, poi chiudi la revisione.',
+  'The reviewer checks the brief: with nothing to fix it is closed as a new version': 'Il revisore controlla il brief: se non c\'è niente da sistemare lo chiude come nuova versione',
 }
