@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { ArrowLeft, CalendarDays, Check, CircleDot, History, FileText, ListChecks, MessageSquareText, TextQuote, MoreHorizontal, Plus, RefreshCw, Shapes, Sparkles, Trash2, X } from 'lucide-react'
+import { ArrowLeft, CalendarDays, FileCheck, GanttChart, LoaderCircle, Check, CircleDot, History, FileText, ListChecks, MessageSquareText, TextQuote, MoreHorizontal, Plus, RefreshCw, Shapes, Sparkles, Trash2, X } from 'lucide-react'
 import type { BriefComment, BriefVersion, Gantt, Plan } from '@shared/planner'
 import { GanttView, type GanttScale } from './GanttView'
 import { SegmentedControl } from '../../../affect/segmented-control'
@@ -21,6 +21,7 @@ import { InlineDiff, type InlineDiffHandle } from '../../../affect/inline-diff'
 import { Card, CardContent, CardFooter } from '../../../affect/card'
 import { ListTable, period } from '../../../affect/list-table'
 import { Tooltip } from '../../../affect/tooltip'
+import { IconButton } from '../../../affect/icon-button'
 import { PageHeader } from '../../PageHeader'
 import { ProjectPicker, usePickedProject } from '../../ProjectPicker'
 import { Marquee } from '../../Marquee'
@@ -341,13 +342,12 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
       <div className="flex h-11 shrink-0 items-center gap-3 border-b border-line px-4">
         <SegmentedControl
           size="sm"
-          variant="underline"
           kind="tabs"
           value={view}
           onChange={setTab}
           options={[
-            { value: 'brief', label: t('Project Brief') },
-            { value: 'gantt', label: t('Gantt'), disabled: !gantt || gantt.status === 'none' }
+            { value: 'brief', label: t('Project Brief'), icon: <FileText size={13} /> },
+            { value: 'gantt', label: t('Gantt'), icon: <GanttChart size={13} />, disabled: !gantt || gantt.status === 'none' }
           ]}
         />
         <div className="flex-1" />
@@ -413,14 +413,25 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
             }}
             actions={
               <>
-                <Button size="sm" variant={showComments ? 'secondary' : 'ghost'} iconRight={<MessageSquareText size={13} />} onClick={() => setShowComments((v) => !v)}>
-                  {open.length ? t('Comments ({n})', { n: open.length }) : t('Comments')}
-                </Button>
-                <Tooltip content={why ?? t('Send the brief to the reviewer')}>
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  pressed={showComments}
+                  label={open.length ? t('Comments ({n})', { n: open.length }) : t('Comments')}
+                  icon={<MessageSquareText size={15} />}
+                  onClick={() => setShowComments((v) => !v)}
+                />
+                <Tooltip content={reviewing ? t('In review') : why ?? t('Review brief')}>
                   <span>
-                    <Button size="sm" iconRight={<Check size={13} />} loading={busy || reviewing} disabled={!!why || plan.brief.status === 'confirmed'} onClick={() => setAsk(true)}>
-                      {reviewing ? t('In review') : t('Review brief')}
-                    </Button>
+                    <IconButton
+                      size="sm"
+                      variant="ghost"
+                      title=""
+                      label={t('Review brief')}
+                      icon={busy || reviewing ? <LoaderCircle size={15} className="animate-spin" /> : <FileCheck size={15} />}
+                      disabled={busy || reviewing || !!why || plan.brief.status === 'confirmed'}
+                      onClick={() => setAsk(true)}
+                    />
                   </span>
                 </Tooltip>
               </>
