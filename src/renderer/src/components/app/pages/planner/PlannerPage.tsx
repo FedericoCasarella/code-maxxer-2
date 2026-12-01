@@ -415,14 +415,19 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
             }}
             actions={
               <>
-                <IconButton
-                  size="sm"
-                  variant="secondary"
-                  pressed={showComments}
-                  label={open.length ? t('Comments ({n})', { n: open.length }) : t('Comments')}
-                  icon={<MessageSquareText size={15} />}
-                  onClick={() => setShowComments((v) => !v)}
-                />
+                <Tooltip content={open.length ? t('Comments ({n})', { n: open.length }) : t('Comments')}>
+                  <span>
+                    <IconButton
+                      size="sm"
+                      variant="secondary"
+                      title=""
+                      pressed={showComments}
+                      label={open.length ? t('Comments ({n})', { n: open.length }) : t('Comments')}
+                      icon={<MessageSquareText size={15} />}
+                      onClick={() => setShowComments((v) => !v)}
+                    />
+                  </span>
+                </Tooltip>
                 <Tooltip content={reviewing ? t('In review') : why ?? t('Review brief')}>
                   <span>
                     <IconButton
