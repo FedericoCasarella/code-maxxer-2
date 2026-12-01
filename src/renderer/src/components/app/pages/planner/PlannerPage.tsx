@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type Ref } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { ArrowLeft, CalendarDays, CircleCheck, ChevronDown, RotateCcw, FileCheck, GanttChart, LoaderCircle, Check, CircleDot, History, FileText, ListChecks, MessageSquareText, TextQuote, MoreHorizontal, Plus, RefreshCw, Shapes, Sparkles, Trash2, X } from 'lucide-react'
@@ -271,7 +271,7 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
   // In the order of the passages they are on: the whole brief first, passages gone from it last
   const where = (c: BriefComment) => (c.quote ? quoteAt(plan.brief.content, c.quote) : -1)
   const unresolved = comments.filter((c) => !c.resolved).sort((a, b) => where(a) - where(b))
-  const resolved = comments.filter((c) => c.resolved).sort((a, b) => where(a) - where(b))
+  const sorted = [...comments].sort((a, b) => where(a) - where(b))
   const addComment = async () => {
     if (!draft?.text.trim()) return
     setComments(await window.cm.planner.addComment(id, draft.quote, draft.text))
@@ -480,30 +480,30 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
                   </div>
                 </div>
               )}
-              {unresolved.length
-                ? unresolved.map((c) => (
-                    <CommentCard
-                      key={c.id}
-                      c={c}
-                      picked={picked === c.id}
-                      pulse={pulse === c.id}
-                      anchored={!c.quote || quoteIn(plan.brief.content, c.quote)}
-                      onFocus={() => {
-                        setPicked(c.id)
-                        editor.current?.focusQuote(c.quote)
-                      }}
-                    />
-                  ))
+              {/* Every comment in the order of its passage: the open ones to decide, the closed ones folded where they were */}
+              {sorted.length
+                ? sorted.map((c) => {
+                    const anchored = !c.quote || quoteIn(plan.brief.content, c.quote)
+                    return (
+                      <Collapse key={c.id}>
+                        {c.resolved ? (
+                          <ResolvedCard c={c} anchored={anchored} onFocus={() => editor.current?.focusQuote(c.quote)} />
+                        ) : (
+                          <CommentCard
+                            c={c}
+                            picked={picked === c.id}
+                            pulse={pulse === c.id}
+                            anchored={anchored}
+                            onFocus={() => {
+                              setPicked(c.id)
+                              editor.current?.focusQuote(c.quote)
+                            }}
+                          />
+                        )}
+                      </Collapse>
+                    )
+                  })
                 : !draft && <div className="text-[12.5px] text-dim">{t('No comments to resolve')}</div>}
-              {/* The ones already closed: folded, always there, saying what was decided */}
-              {resolved.length > 0 && (
-                <div className="mt-2 flex flex-col gap-2">
-                  <div className="text-[12px] text-dim">{t('Resolved ({n})', { n: resolved.length })}</div>
-                  {resolved.map((c) => (
-                    <ResolvedCard key={c.id} c={c} anchored={!c.quote || quoteIn(plan.brief.content, c.quote)} onFocus={() => editor.current?.focusQuote(c.quote)} />
-                  ))}
-                </div>
-              )}
               {/* Room under the last comment, so any of them can scroll to the top of the column */}
               {comments.length > 0 && <div aria-hidden className="h-[60vh] shrink-0" />}
             </>
@@ -516,6 +516,39 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
       </>
       )}
     </>
+  )
+}
+
+/** Animates its height when what is inside changes (a comment closing folds down, reopening grows back) */
+function Collapse({ children }: { children: ReactNode }) {
+  const outer = useRef<HTMLDivElement>(null)
+  const inner = useRef<HTMLDivElement>(null)
+  const last = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    const o = outer.current
+    const i = inner.current
+    if (!o || !i) return
+    const next = i.offsetHeight
+    const prev = last.current
+    last.current = next
+    if (prev == null || prev === next || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    o.style.height = `${prev}px`
+    o.style.overflow = 'hidden'
+    void o.offsetHeight
+    o.style.transition = 'height 260ms cubic-bezier(0.2, 0, 0, 1)'
+    o.style.height = `${next}px`
+    const done = () => {
+      o.style.height = ''
+      o.style.overflow = ''
+      o.style.transition = ''
+      o.removeEventListener('transitionend', done)
+    }
+    o.addEventListener('transitionend', done)
+  })
+  return (
+    <div ref={outer} className="shrink-0">
+      <div ref={inner}>{children}</div>
+    </div>
   )
 }
 
