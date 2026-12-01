@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, CalendarDays, Check, CircleDot, History, ListChecks, MessageSquareText, MoreHorizontal, Plus, Shapes, Sparkles, Trash2 } from 'lucide-react'
+import { ArrowLeft, CalendarDays, Check, CircleDot, History, ListChecks, MoreHorizontal, Plus, Shapes, Sparkles, Trash2 } from 'lucide-react'
 import type { BriefComment, BriefVersion, Plan } from '@shared/planner'
 import { actions } from '@/lib/store'
 import { t } from '@/lib/i18n'
@@ -9,6 +9,7 @@ import { AlertDialog, Dialog } from '../../../affect/dialog'
 import { DropdownMenu } from '../../../affect/dropdown-menu'
 import { EmptyState } from '../../../affect/empty-state'
 import { GradientFloor } from '../../../affect/gradient-floor'
+import { SegmentedControl } from '../../../affect/segmented-control'
 import { InlineDiff } from '../../../affect/inline-diff'
 import { ListTable, period } from '../../../affect/list-table'
 import { Tooltip } from '../../../affect/tooltip'
@@ -176,6 +177,7 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
   const [comments, setComments] = useState<BriefComment[]>([])
   const [versions, setVersions] = useState<BriefVersion[]>([])
   const [shown, setShown] = useState<BriefVersion | null>(null)
+  const [side, setSide] = useState<'comments' | 'versions'>('comments')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const editor = useRef<BriefEditorHandle>(null)
@@ -229,17 +231,6 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
         <span className="shrink-0 text-dim">{t('Project Brief')}</span>
         <Badge tone={STATUS[plan.brief.status].tone}>{t(STATUS[plan.brief.status].label)}</Badge>
         <div className="flex-1" />
-        {/* The version being written (a draft is the next one), and the confirmed ones to read back */}
-        <DropdownMenu
-          align="end"
-          width={200}
-          items={versions.map((v) => ({ label: `v${v.version} · ${new Date(v.at).toLocaleString()}`, icon: <History size={14} />, onSelect: () => setShown(v) }))}
-          trigger={({ triggerProps }) => (
-            <Button {...triggerProps} size="sm" variant="ghost" disabled={!versions.length} iconRight={<History size={13} />}>
-              {`v${plan.brief.status === 'confirmed' ? plan.brief.version : plan.brief.version + 1}`}
-            </Button>
-          )}
-        />
         <Tooltip content={why ?? t('The reviewer checks the brief: with nothing to fix it is closed as a new version')}>
           <span>
             <Button size="sm" iconRight={<Check size={13} />} loading={busy || reviewing} disabled={!!why || plan.brief.status === 'confirmed'} onClick={() => void run()}>
@@ -259,17 +250,44 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
             onChange={(md) => void window.cm.planner.saveBrief(id, md).then(setPlan)}
           />
         </div>
-        {comments.length > 0 && (
-          <aside className="flex w-[320px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-line px-4 py-4">
-            <div className="flex items-center gap-1.5 text-[12px] text-dim">
-              <MessageSquareText size={13} />
-              {open.length ? t('{n} comments to resolve', { n: open.length }) : t('All comments resolved')}
+        {/* Beside the brief: the reviewer's comments, and the versions it went through */}
+        <aside className="flex w-[320px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-line px-4 py-4">
+          <SegmentedControl
+            fullWidth
+            size="sm"
+            kind="tabs"
+            value={side}
+            onChange={setSide}
+            options={[
+              { value: 'comments', label: t('Comments'), count: open.length || undefined },
+              { value: 'versions', label: t('Versions'), count: versions.length || undefined }
+            ]}
+          />
+          {side === 'comments' ? (
+            open.length ? (
+              open.map((c) => <CommentCard key={c.id} c={c} onFocus={() => editor.current?.focusQuote(c.quote)} />)
+            ) : (
+              <div className="text-[12.5px] text-dim">{t('No comments to resolve')}</div>
+            )
+          ) : (
+            <div className="flex flex-col gap-1">
+              {plan.brief.status !== 'confirmed' && (
+                <div className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-[12.5px]">
+                  <span className="font-medium text-ink">{t('Version {n}', { n: plan.brief.version + 1 })}</span>
+                  <Badge tone={STATUS[plan.brief.status].tone}>{t(STATUS[plan.brief.status].label)}</Badge>
+                </div>
+              )}
+              {versions.map((v) => (
+                <button key={v.version} onClick={() => setShown(v)} className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] hover:bg-white/[.04]">
+                  <span className="font-medium text-ink">{t('Version {n}', { n: v.version })}</span>
+                  <Badge tone="success">{t('Confirmed')}</Badge>
+                  <span className="flex-1" />
+                  <span className="text-dim">{new Date(v.at).toLocaleDateString()}</span>
+                </button>
+              ))}
             </div>
-            {comments.filter((c) => !c.resolved).map((c) => (
-              <CommentCard key={c.id} c={c} onFocus={() => editor.current?.focusQuote(c.quote)} />
-            ))}
-          </aside>
-        )}
+          )}
+        </aside>
       </div>
       {shown && (
         <Dialog open onOpenChange={(o) => !o && setShown(null)} title={t('Brief · version {n}', { n: shown.version })} size="lg">
@@ -310,7 +328,7 @@ export function PlannerChat({ planId }: { planId: string }) {
   useEffect(() => void window.cm.planner.get(planId).then((p) => setWsId(p.workspaceId), () => setWsId(null)), [planId])
   if (!wsId) return null
   return (
-    <div className="flex min-h-0 w-full flex-1 flex-col border-l border-line bg-panel">
+    <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col border-l border-line bg-panel">
       <Chat wsId={wsId} designer={{ heading: t('Talk to the planner'), controls: null, mode: 'plan' }} />
     </div>
   )
