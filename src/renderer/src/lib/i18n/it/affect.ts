@@ -530,4 +530,7 @@ export default {
   'Suggestion accepted': 'Proposta accettata',
   'Accepted with changes': 'Accettata con modifiche',
   'Suggestion rejected': 'Proposta rifiutata',
+  'What changed in the brief': 'Cosa è cambiato nel brief',
+  'The passage': 'Il passaggio',
+  'Not applied': 'Non applicata',
 }

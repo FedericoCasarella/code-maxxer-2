@@ -29,6 +29,7 @@ create table if not exists planner_comments (
   resolved boolean not null default false, created_at timestamptz not null default now()
 );
 alter table planner_comments add column if not exists outcome text;
+alter table planner_comments add column if not exists applied text;
 alter table planner_plans add column if not exists gantt_status text not null default 'none';
 alter table planner_plans add column if not exists gantt_start timestamptz;
 create table if not exists planner_features (
@@ -54,7 +55,7 @@ const toPlan = (r: any): Plan => ({
   brief: { content: r.brief, status: r.brief_status, version: r.brief_version, updatedAt: ms(r.brief_updated_at) }
 })
 const toComment = (r: any): BriefComment => ({
-  id: r.id, author: r.author, quote: r.quote, text: r.text, suggestion: r.suggestion ?? null, resolved: r.resolved, outcome: r.outcome ?? null, at: ms(r.created_at)
+  id: r.id, author: r.author, quote: r.quote, text: r.text, suggestion: r.suggestion ?? null, resolved: r.resolved, outcome: r.outcome ?? null, applied: r.applied ?? null, at: ms(r.created_at)
 })
 
 export async function get(id: string): Promise<Plan> {
@@ -204,7 +205,7 @@ export async function applyComment(commentId: string, text?: string): Promise<Pl
   if (next != null && c.quote && p.brief.content.includes(c.quote)) await saveBrief(p.id, p.brief.content.replace(c.quote, () => next))
   // What was decided, so a resolved comment still says it
   const outcome = next == null || next === c.quote ? 'rejected' : next === c.suggestion ? 'accepted' : 'edited'
-  await pool.query('update planner_comments set outcome=$2 where id=$1', [commentId, outcome])
+  await pool.query('update planner_comments set outcome=$2, applied=$3 where id=$1', [commentId, outcome, outcome === 'rejected' ? null : next])
   await resolveComment(commentId, true)
   return get(p.id)
 }

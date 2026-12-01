@@ -39,6 +39,8 @@ export type BriefComment = {
   resolved: boolean
   /** How it was closed: the suggestion accepted, rejected, accepted with changes, or resolved without one */
   outcome: 'accepted' | 'rejected' | 'edited' | 'resolved' | null
+  /** The text that went into the brief in place of the quote (accepted or edited) */
+  applied: string | null
   at: number
 }
 

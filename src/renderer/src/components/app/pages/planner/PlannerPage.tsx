@@ -518,42 +518,62 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
 }
 
 const OUTCOME = {
-  accepted: { label: 'Suggestion accepted', icon: <Check size={13} className="shrink-0 text-ok" /> },
-  edited: { label: 'Accepted with changes', icon: <Check size={13} className="shrink-0 text-ok" /> },
-  rejected: { label: 'Suggestion rejected', icon: <X size={13} className="shrink-0 text-mute" /> },
-  resolved: { label: 'Resolved', icon: <Check size={13} className="shrink-0 text-dim" /> }
+  accepted: { label: 'Suggestion accepted', tone: 'success' },
+  edited: { label: 'Accepted with changes', tone: 'success' },
+  rejected: { label: 'Suggestion rejected', tone: 'neutral' },
+  resolved: { label: 'Resolved', tone: 'neutral' }
 } as const
 
-/** A closed comment: one line with what was decided; opens to read it again or reopen it */
+/** A closed comment: the question, big, and what was decided; open, what it changed in the brief (before / after) */
 function ResolvedCard({ c }: { c: BriefComment }) {
   const [open, setOpen] = useState(false)
   const o = OUTCOME[c.outcome ?? 'resolved']
+  const after = c.applied ?? (c.outcome === 'accepted' ? c.suggestion : null)
+  const changed = !!c.quote && after != null && after !== c.quote
   return (
     <Card className="shrink-0">
-      <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12px]">
-        {o.icon}
-        <span className="shrink-0 text-dim">{t(o.label)}</span>
-        <Marquee className="min-w-0 flex-1 text-ink" delay={300}>{c.text.split('\n')[0].replace(/[*_`#>]/g, '')}</Marquee>
-        <ChevronDown size={13} className={`shrink-0 text-mute transition-transform ${open ? 'rotate-180' : ''}`} />
+      <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full flex-col gap-2 p-3 text-left">
+        <span className="flex items-center gap-2 text-[11.5px] text-dim">
+          <Badge tone={o.tone}>{t(o.label)}</Badge>
+          <span>{c.author === 'ai' ? t('Reviewer') : t('You')}</span>
+          <span className="flex-1" />
+          <ChevronDown size={14} className={`shrink-0 text-mute transition-transform ${open ? 'rotate-180' : ''}`} />
+        </span>
+        <span className={`text-[14px] font-medium leading-snug text-ink ${open ? '' : 'line-clamp-2'}`}>{plainLine(c.text)}</span>
       </button>
       {open && (
-        <>
-          <CardContent className="flex flex-col gap-2 pt-0">
-            {c.quote && <div className="line-clamp-3 border-l-2 border-line-strong pl-2 text-[12px] text-dim">{c.quote}</div>}
-            <div className="selectable prose-chat text-[13px] leading-relaxed text-ink">
-              <Markdown remarkPlugins={[remarkGfm]}>{c.text}</Markdown>
+        <CardContent className="flex flex-col gap-3 pt-0">
+          <div className="selectable prose-chat text-[13px] leading-relaxed text-dim">
+            <Markdown remarkPlugins={[remarkGfm]}>{c.text}</Markdown>
+          </div>
+          {c.quote && (
+            <div className="flex flex-col gap-1.5">
+              <div className="text-[11.5px] font-medium text-dim">{changed ? t('What changed in the brief') : t('The passage')}</div>
+              <div className={`rounded-lg border border-line px-3 py-2 text-[13px] leading-relaxed ${changed ? 'text-mute line-through decoration-bad/60' : 'text-ink'}`}>{c.quote}</div>
+              {changed && <div className="rounded-lg border border-ok/40 bg-ok/10 px-3 py-2 text-[13px] leading-relaxed text-ink">{after}</div>}
+              {c.outcome === 'rejected' && c.suggestion && (
+                <div className="rounded-lg border border-dashed border-line px-3 py-2 text-[13px] leading-relaxed text-mute">
+                  <span className="mb-1 block text-[11.5px] font-medium">{t('Not applied')}</span>
+                  {c.suggestion}
+                </div>
+              )}
             </div>
-          </CardContent>
-          <CardFooter className="flex justify-end">
-            <Button size="sm" variant="ghost" iconRight={<RotateCcw size={13} />} onClick={() => void window.cm.planner.resolveComment(c.id, false)}>
-              {t('Reopen')}
-            </Button>
-          </CardFooter>
-        </>
+          )}
+        </CardContent>
+      )}
+      {open && (
+        <CardFooter className="flex justify-end">
+          <Button size="sm" variant="ghost" iconRight={<RotateCcw size={13} />} onClick={() => void window.cm.planner.resolveComment(c.id, false)}>
+            {t('Reopen')}
+          </Button>
+        </CardFooter>
       )}
     </Card>
   )
 }
+
+/** A comment's first line as plain text: its question */
+const plainLine = (md: string) => (md.split('\n').find((l) => l.trim()) ?? '').replace(/^\s*([-*+]|\d+\.|#+|>)\s+/, '').replace(/[*_`]/g, '').trim()
 
 /** One comment (the reviewer's or the user's): the passage, what to fix, the rewrite as a diff to accept or reject; the planner can look at it again. */
 function CommentCard({ c, picked, pulse, anchored, onFocus }: { c: BriefComment; picked: boolean; pulse: boolean; anchored: boolean; onFocus: () => void }) {
