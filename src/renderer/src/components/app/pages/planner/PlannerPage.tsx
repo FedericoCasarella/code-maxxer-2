@@ -408,7 +408,7 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
 /** One comment (the reviewer's or the user's): the passage, what to fix, the rewrite as a diff to accept or reject; the planner can look at it again. */
 function CommentCard({ c, picked, pulse, anchored, onFocus }: { c: BriefComment; picked: boolean; pulse: boolean; anchored: boolean; onFocus: () => void }) {
   return (
-    <div id={`comment-${c.id}`} className={`flex shrink-0 scroll-mt-4 flex-col gap-2 rounded-xl border bg-panel p-3 ${picked ? 'border-line-strong' : 'border-line'} ${pulse ? 'cm-pulse' : ''}`}>
+    <div id={`comment-${c.id}`} className={`flex shrink-0 scroll-mt-4 flex-col gap-2 rounded-xl border bg-panel p-3 ${picked ? 'border-line-strong' : 'border-line'} ${pulse ? 'cm-comment-flash' : ''}`}>
       <div className="flex items-center gap-1.5 text-[11.5px] text-dim">
         {c.quote ? <TextQuote size={12} className="shrink-0" /> : <FileText size={12} className="shrink-0" />}
         <span>{c.quote ? (anchored ? t('On a passage') : t('On a passage no longer in the brief')) : t('On the whole brief')}</span>
