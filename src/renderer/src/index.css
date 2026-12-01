@@ -297,3 +297,118 @@ body {
 
 /* Database rows: the page shows one server page at a time, paged under the table (not the table's own pager) */
 .cm-db-rows .ui-dt__foot { display: none; }
+
+@theme inline {
+  --animate-rte-bubble-pop-in: rte-bubble-pop-in 180ms ease-out forwards;
+  --animate-rte-toolbar-fade: rte-toolbar-fade linear both;
+  --animate-ext-pop-in: ext-pop-in 0.1s ease-out both;
+  --animate-ext-tooltip-in: ext-pop-in 0.15s ease-out both;
+  --animate-ext-tooltip-out: ext-pop-out 0.15s ease-in both;
+  @keyframes rte-bubble-pop-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.98) translateY(4px);
+    }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    }
+  }
+  @keyframes rte-toolbar-fade {
+  from {
+    --rte-toolbar-fade-start: 0px;
+    --rte-toolbar-fade-end: 1.5rem;
+    }
+  10%, 90% {
+    --rte-toolbar-fade-start: 1.5rem;
+    --rte-toolbar-fade-end: 1.5rem;
+    }
+  to {
+    --rte-toolbar-fade-start: 1.5rem;
+    --rte-toolbar-fade-end: 0px;
+    }
+  }
+  @keyframes ext-pop-in {
+  from {
+    opacity: 0;
+    translate: var(--ext-slide-x, 0) var(--ext-slide-y, -0.5rem);
+    scale: 0.95;
+    }
+  to {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+    }
+  }
+  @keyframes ext-pop-out {
+  from {
+    opacity: 1;
+    scale: 1;
+    }
+  to {
+    opacity: 0;
+    scale: 0.95;
+    }
+  }
+}
+  @property --rte-toolbar-fade-end {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+  @property --rte-toolbar-fade-start {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+/*
+ * The brief's rich text editor (editorcn, shadcn variables) dressed in the app's affectUI tokens: it reads the same
+ * surfaces, ink, borders and radii as the affect components around it. Its popovers render in a portal, so the
+ * variables live on :root; only accent, which is the app's orange elsewhere, is remapped inside the editor.
+ */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-ring: var(--ring);
+}
+:root {
+  --background: var(--aui-surface, #161618);
+  --foreground: var(--aui-ink, #ededed);
+  --muted: rgba(255, 255, 255, 0.05);
+  --muted-foreground: var(--aui-muted, #a1a1a1);
+  --popover: var(--color-raised);
+  --popover-foreground: var(--aui-ink, #ededed);
+  --primary: var(--aui-ink, #ededed);
+  --primary-foreground: var(--color-bg);
+  --secondary: rgba(255, 255, 255, 0.06);
+  --secondary-foreground: var(--aui-ink, #ededed);
+  --accent-foreground: var(--aui-ink, #ededed);
+  --destructive: var(--color-bad);
+  --border: var(--aui-border, rgba(255, 255, 255, 0.08));
+  --ring: rgba(77, 141, 255, 0.8);
+  --radius: 12px;
+  --radius-md: 8px;
+}
+.cm-rte { --color-accent: rgba(255, 255, 255, 0.06); font-family: var(--font-sans); }
+.cm-rte .rte-content { font-size: 14.5px; color: var(--color-ink); }
+/* The brief as a page: no frame, no background, the text fills the center */
+.cm-rte--page.rte-root { border: 0; border-radius: 0; background: transparent; }
+.cm-rte--page .rte-toolbar { border-radius: 0; }
+/* A comment just picked from its passage: the background pulses for 2s */
+@keyframes cm-comment-flash { 0%, 50%, 100% { background-color: var(--color-panel); } 25%, 75% { background-color: color-mix(in srgb, var(--aui-warning, #f5a524) 22%, var(--color-panel)); } }
+.cm-comment-flash { animation: cm-comment-flash 2s ease-in-out; }
+@media (prefers-reduced-motion: reduce) { .cm-comment-flash { animation: none; background-color: color-mix(in srgb, var(--aui-warning, #f5a524) 12%, var(--color-panel)); } }
+/* A passage an open comment is on */
+.cm-rte .cm-anchor { background: color-mix(in srgb, var(--aui-warning, #f5a524) 16%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--aui-warning, #f5a524) 55%, transparent); cursor: pointer; }
+.cm-rte--page .rte-content .ProseMirror { min-height: calc(100vh - 140px); padding: 20px 24px 30vh; }

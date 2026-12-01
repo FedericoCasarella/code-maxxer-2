@@ -21,6 +21,7 @@ import { userPrimitiveHooks } from './primitiveHooks'
 import * as plans from './plans'
 import { designProtocol, designRule } from './design'
 import { designerMcp, designerProtocol } from './designer'
+import { plannerProtocol } from './planner'
 import { afterRun, agentLessons, lessonsRule } from './learning'
 import { globalRulesRule, maybeSweep } from './brainAll'
 import { effectivePipeline, loopStatsRule, reviewLoop } from './loops'
@@ -435,6 +436,8 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
   let appendPrompt = ''
   // The designer agent's role, only in a Design mode feature's own chat
   const designerRole = await designerProtocol(ws.id, ws.worktreePath)
+  // The planner agent's role, only in a Plan mode plan's own chat
+  const plannerRole = designerRole ? '' : await plannerProtocol(ws.id)
   let model = opts.model
   // Small, routine tasks (git operations, quick questions) go to the cheapest model: same result, a fraction of the cost.
   const small =
@@ -502,7 +505,7 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
       'Use mcp__cm2__brain_search before re-investigating known problems and mcp__cm2__brain_record to save issues, lessons and decisions worth keeping. ' +
       (await mainBranchRule(ws)) +
       (await projectNotesRule(ws)) +
-      COMMIT_RULE + ' ' + TERMINAL_RULE + BROWSER_RULE + ' ' + PLAN_RULE + ' ' + ASK_RULE + ' ' + WATCH_RULE + DB_RULE + (designerRole || (await designProtocol(ws.id)) || designRule(ws.worktreePath)) +
+      COMMIT_RULE + ' ' + TERMINAL_RULE + BROWSER_RULE + ' ' + PLAN_RULE + ' ' + ASK_RULE + ' ' + WATCH_RULE + DB_RULE + (designerRole || plannerRole || (await designProtocol(ws.id)) || designRule(ws.worktreePath)) +
       (opts.planFirst ? ' PLAN MODE: before changing any file, propose the plan with mcp__cm2__plan_propose and wait until the user approves it.' : '') +
       ((r) => (r ? '\n\n' + r : ''))(await lessonsRule(ws.projectId)) +
       ((r) => (r ? '\n\n' + r : ''))(await globalRulesRule()) +

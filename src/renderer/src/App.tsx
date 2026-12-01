@@ -24,6 +24,7 @@ import { SecurityPage } from './components/app/pages/SecurityPage'
 import { DocsPage } from './components/app/pages/DocsPage'
 import { AutomationsPage } from './components/app/pages/AutomationsPage'
 import { BlurCrossfade } from './components/affect/blur-crossfade'
+import { PlannerPage } from './components/app/pages/planner/PlannerPage'
 import { DesignerPage } from './components/app/pages/designer/DesignerPage'
 import { DesignFeaturePage } from './components/app/pages/designer/DesignFeaturePage'
 import { Toaster } from './components/affect/toaster'
@@ -62,6 +63,8 @@ export function App() {
     window.addEventListener('resize', on)
     return () => window.removeEventListener('resize', on)
   }, [])
+  const planId = useStore((s) => s.planId)
+  // Plan mode keeps the planner's chat in its own page (its own split), not in this drawer
   const showRight = view === 'chat'
   // Something asked for the right drawer (e.g. "2 scheduled runs"): unfold it.
   const rightOpenTick = useStore((s) => s.rightOpenTick)
@@ -77,6 +80,9 @@ export function App() {
    */
   const [dragSide, setDragSide] = useState<'left' | 'right' | null>(null)
   const activeSide = useRef<'left' | 'right' | null>(null)
+  // Set on pointer down, before React re-renders: a heavy page (Plan mode's editor) can deliver the first moves
+  // before dragSide is in the closure, and those must not be taken for keyboard steps (which re-sync the panes)
+  const pointerDrag = useRef(false)
   const leftEl = useRef<HTMLDivElement | null>(null)
   const mainEl = useRef<HTMLDivElement | null>(null)
   const rightEl = useRef<HTMLDivElement | null>(null)
@@ -105,7 +111,7 @@ export function App() {
     if (side === 'left') left.drag(raw)
     else right.drag(raw)
     // Keyboard steps: back in sync right away (a drag syncs when it ends).
-    if (!dragSide) setGen((g) => g + 1)
+    if (!pointerDrag.current) setGen((g) => g + 1)
   }
   // Grabbing one handle must leave the other drawer as it is on screen: if the max clamp is holding it narrower than
   // its stored width, pin it there, so it doesn't take the room this drag frees up.
@@ -119,15 +125,20 @@ export function App() {
     onPointerDownCapture: (e: React.PointerEvent) => {
       if (e.button !== 0) return
       grab(side)
+      pointerDrag.current = true
       setDragSide(side)
     },
     onPointerUpCapture: (e: React.PointerEvent) => {
+      pointerDrag.current = false
       setDragSide(null)
       // The component focuses the handle on press; after a mouse drag that would leave the keyboard focus ring on it.
       const el = e.currentTarget as HTMLElement
       requestAnimationFrame(() => el.blur())
     },
-    onPointerCancelCapture: () => setDragSide(null),
+    onPointerCancelCapture: () => {
+      pointerDrag.current = false
+      setDragSide(null)
+    },
     onKeyDownCapture: () => grab(side),
     // The group's own reset would go back to the synced size, i.e. nowhere: back to the drawer's initial width instead.
     onDoubleClick: () => pane.reset()
@@ -164,7 +175,7 @@ export function App() {
     )
   return (
     // Work ↔ Design: the same crossfade instance as the feature page's (same place in the tree), so the switch blurs across
-    <BlurCrossfade id={view === 'designer' ? 'design' : 'work'} morph="none" className="cm-fill h-full">
+    <BlurCrossfade id={view === 'designer' ? 'design' : view === 'planner' ? 'plan' : 'work'} morph="none" className="cm-fill h-full">
     <div key={lang} className={cn('flex h-full flex-col bg-bg', dragSide && 'cursor-col-resize select-none')}>
       <ResizablePanelGroup direction="horizontal" onLayout={onLayout} className="min-h-0 flex-1">
         {leftShown && (
@@ -200,6 +211,8 @@ export function App() {
               <SecurityPage leftCollapsed={left.collapsed} onExpandLeft={() => left.setCollapsed(false)} />
             ) : view === 'automations' ? (
               <AutomationsPage leftCollapsed={left.collapsed} onExpandLeft={() => left.setCollapsed(false)} />
+            ) : view === 'planner' ? (
+              <PlannerPage planId={planId} leftCollapsed={left.collapsed} onExpandLeft={() => left.setCollapsed(false)} />
             ) : view === 'designer' ? (
               <DesignerPage leftCollapsed={left.collapsed} onExpandLeft={() => left.setCollapsed(false)} />
             ) : view === 'agents' ? (
