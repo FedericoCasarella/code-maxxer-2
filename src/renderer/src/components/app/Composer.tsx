@@ -9,7 +9,6 @@ import { actions, getState, useStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { DropdownMenu, type DropdownMenuItem } from '../affect/dropdown-menu'
 import { SegmentedControl } from '../affect/segmented-control'
-import { Tooltip } from '../affect/tooltip'
 import { Card, CardFooter, CardHeader } from '../affect/card'
 import { Button } from '../affect/button'
 import { IconButton } from '../affect/icon-button'
@@ -70,7 +69,7 @@ function readDraft(wsId: string | undefined): Draft {
 }
 
 /** Design mode's chat: the same prompt with a heading, its own controls (the image provider) and a block when it can't run. */
-export type DesignerComposer = { heading: string; controls: ReactNode; blocked?: { title: string; text: string; action: { label: string; onClick: () => void } } | null }
+export type DesignerComposer = { heading: string; controls: ReactNode; /** Plan mode's planner chat: the mode switch shows Plan */ mode?: 'plan'; blocked?: { title: string; text: string; action: { label: string; onClick: () => void } } | null }
 
 export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | null; autoFocus?: boolean; onSent?: (wsId: string) => void; designer?: DesignerComposer }) {
   const pipelines = useStore((s) => s.pipelines)
@@ -254,7 +253,7 @@ export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | 
           </CardFooter>
         </Card>
         <div className="mt-3 flex justify-end px-2">
-          <ModeSelect value="design" />
+          <ModeSelect value={designer.mode ?? 'design'} />
         </div>
       </div>
     )
@@ -508,7 +507,7 @@ export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | 
             </span>
           ))}
           <div className="flex-1" />
-          {/* Plan (soon), Design (Design mode), Work (acts right away) */}
+          {/* Plan (Plan mode), Design (Design mode), Work (acts right away) */}
           <ModeSelect value="work" />
           {scheduledHere > 0 && (
             <button
@@ -566,7 +565,7 @@ function MenuRow({ icon, label, kbd, onClick, disabled }: { icon: React.ReactNod
 }
 
 
-/** Plan · Design · Work under the prompt: Design opens Design mode; Plan isn't there yet (a tooltip says so). */
+/** Plan · Design · Work under the prompt: Plan opens Plan mode, Design opens Design mode, Work goes back to the branch. */
 /** Design from a branch a feature lives on (its branch, or the one it's built on): that feature; elsewhere the list. */
 async function openDesign() {
   const ws = getState().selectedWs
@@ -574,33 +573,19 @@ async function openDesign() {
   actions.openDesigner(all.find((f) => f.branchWorkspaceId === ws || f.devWorkspaceId === ws)?.id ?? null)
 }
 
-function ModeSelect({ value }: { value: 'design' | 'work' }) {
-  const box = useRef<HTMLDivElement>(null)
-  const [plan, setPlan] = useState<{ left: number; width: number; height: number } | null>(null)
-  // A disabled button gets no pointer: a see-through spot over Plan carries its tooltip
-  useLayoutEffect(() => {
-    const el = box.current?.querySelector<HTMLElement>('.ui-seg__opt')
-    if (el) setPlan({ left: el.offsetLeft, width: el.offsetWidth, height: el.offsetHeight })
-  }, [])
+export function ModeSelect({ value }: { value: 'plan' | 'design' | 'work' }) {
   return (
-    <div ref={box} className="relative shrink-0">
-      <SegmentedControl
-        size="sm"
-        value={value}
-        onChange={(v) => (v === value ? undefined : v === 'design' ? void openDesign() : actions.backToWork())}
-        aria-label={t('Mode')}
-        options={[
-          // Mode names, the same in every language
-          { value: 'plan', label: 'Plan', icon: <ListChecks size={13} />, disabled: true },
-          { value: 'design', label: 'Design', icon: <Palette size={13} /> },
-          { value: 'work', label: 'Work', icon: <Code size={13} /> }
-        ]}
-      />
-      {plan && (
-        <Tooltip content={t('Available soon')}>
-          <span tabIndex={-1} aria-hidden="true" className="absolute top-1/2 -translate-y-1/2 cursor-not-allowed" style={{ left: plan.left, width: plan.width, height: plan.height }} />
-        </Tooltip>
-      )}
-    </div>
+    <SegmentedControl
+      size="sm"
+      value={value}
+      onChange={(v) => (v === value ? undefined : v === 'design' ? void openDesign() : v === 'plan' ? actions.openPlanner(null) : actions.backToWork())}
+      aria-label={t('Mode')}
+      options={[
+        // Mode names, the same in every language
+        { value: 'plan', label: 'Plan', icon: <ListChecks size={13} /> },
+        { value: 'design', label: 'Design', icon: <Palette size={13} /> },
+        { value: 'work', label: 'Work', icon: <Code size={13} /> }
+      ]}
+    />
   )
 }

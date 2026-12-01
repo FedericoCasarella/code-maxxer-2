@@ -15,7 +15,7 @@ export type FilesState = {
   version: number
 }
 
-export type View = 'chat' | 'issues' | 'pipelines' | 'agents' | 'brain' | 'settings' | 'recon' | 'design' | 'security' | 'review' | 'automations' | 'docs' | 'database' | 'designer'
+export type View = 'chat' | 'issues' | 'pipelines' | 'agents' | 'brain' | 'settings' | 'recon' | 'design' | 'security' | 'review' | 'automations' | 'docs' | 'database' | 'designer' | 'planner'
 export type SettingsSection = 'general' | 'providers' | 'agents' | 'skills' | 'imagegen' | 'mcp' | 'github' | 'exchange' | 'license' | 'about' | `project:${string}`
 /** Tabs of the right drawer; more icons will join. */
 export type RightTab = 'jobs' | 'changes' | 'files' | 'scm' | 'plans' | 'learning' | 'report' | 'schedule' | 'browser' | 'terminal'
@@ -40,6 +40,8 @@ type State = {
   view: View
   /** Design mode: the feature open on its board (null: the list) */
   designFeature: string | null
+  /** Plan mode: the plan open (null: the list) */
+  planId: string | null
   agents: Agent[]
   folders: ProjectFolder[]
   spaces: Space[]
@@ -101,6 +103,7 @@ type State = {
 let state: State = {
   view: 'chat',
   designFeature: null,
+  planId: null,
   agents: [],
   folders: [],
   spaces: [],
@@ -649,8 +652,13 @@ export const actions = {
   /** Design mode: the list of features (null) or one feature's board */
   openDesigner(featureId: string | null) {
     // The Work branch to come back to: the one open when Design mode was entered (inside it, the designer's chats get selected)
-    if (state.view !== 'designer') workWs = state.selectedWs
+    if (state.view !== 'designer' && state.view !== 'planner') workWs = state.selectedWs
     set({ view: 'designer', designFeature: featureId })
+  },
+  /** Plan mode: the list of plans (null) or one plan's brief */
+  openPlanner(planId: string | null) {
+    if (state.view !== 'designer' && state.view !== 'planner') workWs = state.selectedWs
+    set({ view: 'planner', planId })
   },
   /** Back to Work mode: the branch that was open before Design mode */
   backToWork() {

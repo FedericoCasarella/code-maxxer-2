@@ -55,7 +55,7 @@ export type PlannerApi = {
   confirm(id: string): Promise<Plan>
   comments(id: string): Promise<BriefComment[]>
   resolveComment(commentId: string, resolved: boolean): Promise<void>
-  /** Applies the reviewer's suggestion to the brief and resolves the comment */
-  applyComment(commentId: string): Promise<Plan>
+  /** Puts the passage as decided in the diff (default: the reviewer's suggestion) in the brief and resolves the comment */
+  applyComment(commentId: string, text?: string): Promise<Plan>
   versions(id: string): Promise<BriefVersion[]>
 }

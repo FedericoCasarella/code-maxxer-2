@@ -24,6 +24,7 @@ import { SecurityPage } from './components/app/pages/SecurityPage'
 import { DocsPage } from './components/app/pages/DocsPage'
 import { AutomationsPage } from './components/app/pages/AutomationsPage'
 import { BlurCrossfade } from './components/affect/blur-crossfade'
+import { PlannerChat, PlannerPage } from './components/app/pages/planner/PlannerPage'
 import { DesignerPage } from './components/app/pages/designer/DesignerPage'
 import { DesignFeaturePage } from './components/app/pages/designer/DesignFeaturePage'
 import { Toaster } from './components/affect/toaster'
@@ -62,7 +63,9 @@ export function App() {
     window.addEventListener('resize', on)
     return () => window.removeEventListener('resize', on)
   }, [])
-  const showRight = view === 'chat'
+  const planId = useStore((s) => s.planId)
+  // Plan mode: the planner's chat on the right, once a plan is open
+  const showRight = view === 'chat' || (view === 'planner' && !!planId)
   // Something asked for the right drawer (e.g. "2 scheduled runs"): unfold it.
   const rightOpenTick = useStore((s) => s.rightOpenTick)
   useEffect(() => {
@@ -164,7 +167,7 @@ export function App() {
     )
   return (
     // Work ↔ Design: the same crossfade instance as the feature page's (same place in the tree), so the switch blurs across
-    <BlurCrossfade id={view === 'designer' ? 'design' : 'work'} morph="none" className="cm-fill h-full">
+    <BlurCrossfade id={view === 'designer' ? 'design' : view === 'planner' ? 'plan' : 'work'} morph="none" className="cm-fill h-full">
     <div key={lang} className={cn('flex h-full flex-col bg-bg', dragSide && 'cursor-col-resize select-none')}>
       <ResizablePanelGroup direction="horizontal" onLayout={onLayout} className="min-h-0 flex-1">
         {leftShown && (
@@ -200,6 +203,8 @@ export function App() {
               <SecurityPage leftCollapsed={left.collapsed} onExpandLeft={() => left.setCollapsed(false)} />
             ) : view === 'automations' ? (
               <AutomationsPage leftCollapsed={left.collapsed} onExpandLeft={() => left.setCollapsed(false)} />
+            ) : view === 'planner' ? (
+              <PlannerPage planId={planId} leftCollapsed={left.collapsed} onExpandLeft={() => left.setCollapsed(false)} />
             ) : view === 'designer' ? (
               <DesignerPage leftCollapsed={left.collapsed} onExpandLeft={() => left.setCollapsed(false)} />
             ) : view === 'agents' ? (
@@ -220,7 +225,7 @@ export function App() {
             <ResizableHandle {...handleProps('right', right)} />
             <ResizablePanel ref={rightEl} id={`pane-right-${gen}`} defaultSize={pct(rightW)} style={{ flex: `0 0 ${rightW}px` }} className="flex">
               <ErrorBoundary where="drawer" resetKey={selectedWs}>
-                <RightDrawer workspaceId={selectedWs} onCollapse={() => right.setCollapsed(true)} />
+                {view === 'planner' && planId ? <PlannerChat planId={planId} /> : <RightDrawer workspaceId={selectedWs} onCollapse={() => right.setCollapsed(true)} />}
               </ErrorBoundary>
             </ResizablePanel>
           </>

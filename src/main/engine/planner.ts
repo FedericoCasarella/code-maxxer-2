@@ -161,11 +161,12 @@ export async function resolveComment(commentId: string, resolved: boolean): Prom
   if (r) changed(r.plan_id)
 }
 
-export async function applyComment(commentId: string): Promise<Plan> {
+export async function applyComment(commentId: string, text?: string): Promise<Plan> {
   const c = (await pool.query('select * from plan_comments where id=$1', [commentId])).rows[0]
   if (!c) throw new Error('Comment not found')
   const p = await get(c.plan_id)
-  if (c.suggestion != null && c.quote && p.brief.content.includes(c.quote)) await saveBrief(p.id, p.brief.content.replace(c.quote, c.suggestion))
+  const next = typeof text === 'string' ? text : c.suggestion
+  if (next != null && c.quote && p.brief.content.includes(c.quote)) await saveBrief(p.id, p.brief.content.replace(c.quote, () => next))
   await resolveComment(commentId, true)
   return get(p.id)
 }
