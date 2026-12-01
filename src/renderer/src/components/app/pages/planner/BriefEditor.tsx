@@ -74,8 +74,10 @@ export const BriefEditor = forwardRef<BriefEditorHandle, {
     onAnchor?: (commentId: string) => void
     /** Buttons at the right end of the toolbar */
     actions?: ReactNode
+    /** Fills its parent: the toolbar stays put and only the text scrolls (so the scrollbar never sits beside the toolbar) */
+    fill?: boolean
   }>(
-  function BriefEditor({ content, editable, placeholder, onChange, onComment, anchors, onAnchor, actions }, ref) {
+  function BriefEditor({ content, editable, placeholder, onChange, onComment, anchors, onAnchor, actions, fill }, ref) {
     const anchorsRef = useRef<BriefAnchor[]>(anchors ?? [])
     anchorsRef.current = anchors ?? []
     const onAnchorRef = useRef(onAnchor)
@@ -168,7 +170,7 @@ export const BriefEditor = forwardRef<BriefEditorHandle, {
     )
 
     return (
-      <RichTextEditor editor={editor} editable={editable} labels={labels} variant="subtle" className="cm-rte cm-rte--page">
+      <RichTextEditor editor={editor} editable={editable} labels={labels} variant="subtle" className={fill ? 'cm-rte cm-rte--page cm-rte--fill' : 'cm-rte cm-rte--page'}>
         <RichTextEditor.Toolbar sticky>
           <RichTextEditor.ControlsGroup>
             <RichTextEditor.H1 />

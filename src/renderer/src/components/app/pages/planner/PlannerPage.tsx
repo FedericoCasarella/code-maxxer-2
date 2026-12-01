@@ -401,9 +401,10 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
       {error && <div className="mx-6 mt-3 rounded-lg bg-bad/10 px-3 py-2 text-[12px] text-bad">{error}</div>}
       <ResizablePanelGroup direction="horizontal" className="min-h-0 flex-1">
         <ResizablePanel id="brief-text" defaultSize={72} minSize={40} className="flex">
-        <div className="selectable flex min-w-0 flex-1 flex-col overflow-y-auto">
+        <div className="selectable flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <BriefEditor
             ref={editor}
+            fill
             content={plan.brief.content}
             editable
             placeholder={empty && plan.brief.version === 0 ? t('The planner is writing the first draft: it shows here as soon as it is ready.') : undefined}
