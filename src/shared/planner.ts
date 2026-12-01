@@ -1,0 +1,61 @@
+/** Plan mode: a plan (e.g. "CRM") is written up as a brief with the planner agent, then scheduled on a Gantt and built in Work mode. */
+
+export type PlanStep = 'brief' | 'gantt' | 'execution'
+/** draft: being written · review: the reviewer agent is on it · confirmed: closed, versioned */
+export type BriefStatus = 'draft' | 'review' | 'confirmed'
+
+export type Plan = {
+  id: string
+  projectId: string
+  name: string
+  emoji: string
+  step: PlanStep
+  createdAt: number
+  /** The planner agent's chat (a hidden branch row on the project's main checkout) */
+  workspaceId: string | null
+  brief: PlanBrief
+}
+
+export type PlanBrief = {
+  /** Markdown */
+  content: string
+  status: BriefStatus
+  /** The last confirmed version (0: never confirmed) */
+  version: number
+  updatedAt: number
+}
+
+export type BriefVersion = { version: number; content: string; at: number }
+
+/** A comment on the brief: the reviewer's (to resolve before confirming) or the user's. Anchored to a passage it quotes. */
+export type BriefComment = {
+  id: string
+  author: 'ai' | 'user'
+  /** The passage of the brief it is about (empty: the whole brief) */
+  quote: string
+  text: string
+  /** The reviewer's rewrite of the quoted passage, shown as a diff to accept or reject */
+  suggestion: string | null
+  resolved: boolean
+  at: number
+}
+
+export type PlannerApi = {
+  list(projectId?: string | null): Promise<Plan[]>
+  /** Makes the plan and its planner chat, and asks the planner for the first draft of the brief */
+  create(d: { projectId: string; name: string; emoji: string; idea: string }): Promise<Plan>
+  update(id: string, patch: Partial<Pick<Plan, 'name' | 'emoji'>>): Promise<Plan>
+  remove(id: string): Promise<void>
+  get(id: string): Promise<Plan>
+  /** The user's edits to the brief (back to draft if it was confirmed) */
+  saveBrief(id: string, content: string): Promise<Plan>
+  /** Sends the brief to the reviewer agent */
+  review(id: string): Promise<Plan>
+  /** Closes the brief as a new version: refused while the reviewer's comments are open */
+  confirm(id: string): Promise<Plan>
+  comments(id: string): Promise<BriefComment[]>
+  resolveComment(commentId: string, resolved: boolean): Promise<void>
+  /** Applies the reviewer's suggestion to the brief and resolves the comment */
+  applyComment(commentId: string): Promise<Plan>
+  versions(id: string): Promise<BriefVersion[]>
+}

@@ -432,6 +432,7 @@ export type EngineEvent =
   | { type: 'automations' }
   /** A Design mode feature changed (board, artifact, timeline) */
   | { type: 'designer'; featureId: string }
+  | { type: 'planner'; planId: string }
   | { type: 'dictation'; event: 'ready' | 'status' | 'partial' | 'final' | 'level' | 'error' | 'end'; text?: string; message?: string; level?: number }
   | { type: 'usage'; usage: UsageSnapshot }
   /** Ask the UI to switch to a branch chat (e.g. after a fork). */
@@ -498,6 +499,7 @@ export type Api = {
   brainAll: import('./learning').GlobalBrainApi
   automations: import('./automations').AutomationsApi
   designer: import('./designer').DesignerApi
+  planner: import('./planner').PlannerApi
   report: import('./report').ReportApi
   skills: import('./skills').SkillsApi
   security: import('./security').SecurityApi
