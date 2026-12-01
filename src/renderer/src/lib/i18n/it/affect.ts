@@ -475,10 +475,8 @@ export default {
   'Talk to the planner': 'Parla con il planner',
   'The brief is empty': 'Il brief è vuoto',
   'The brief, its versions and the planner chat are deleted.': 'Vengono eliminati il brief, le sue versioni e la chat del planner.',
-  'The planner is writing the first draft: it shows here as soon as it is ready.': 'Il planner sta scrivendo la prima bozza: appare qui appena è pronta.',
+  'The planner is writing the first draft: it shows here as soon as it is ready.': 'Il planner sta leggendo codebase, documentazione e run e scrive la prima bozza: appare qui appena è pronta.',
   'The review is still running': 'La revisione è ancora in corso',
-  'What you have in mind': 'Cosa hai in mente',
   'Write the brief…': 'Scrivi il brief…',
-  'e.g. CRM': 'es. CRM',
   '{n} comments to resolve': '{n} commenti da risolvere',
 }

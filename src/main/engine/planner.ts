@@ -87,16 +87,12 @@ export async function list(projectId?: string | null): Promise<Plan[]> {
   return r.rows.map(toPlan)
 }
 
-export async function create(d: { projectId: string; name: string; emoji: string; idea: string }): Promise<Plan> {
+export async function create(d: { projectId: string }): Promise<Plan> {
   const id = 'pl_' + randomUUID().slice(0, 8)
-  const name = d.name.trim() || 'Plan'
-  const ws = await plannerChat(d.projectId, name)
-  await pool.query('insert into plans(id, project_id, name, emoji, workspace_id) values($1,$2,$3,$4,$5)', [id, d.projectId, name, d.emoji, ws.id])
+  const ws = await plannerChat(d.projectId, 'New plan')
+  await pool.query('insert into plans(id, project_id, name, emoji, workspace_id) values($1,$2,$3,$4,$5)', [id, d.projectId, 'New plan', '🗺️', ws.id])
   const plan = await get(id)
-  await ask(
-    plan,
-    `Write the first draft of the Project Brief for "${name}".` + (d.idea.trim() ? `\n\nWhat I have in mind:\n${d.idea.trim()}` : '')
-  )
+  await ask(plan, 'Write the first draft of the Project Brief, on your own, from what the project already is: the codebase, its docs and the runs done so far.')
   return plan
 }
 
@@ -184,7 +180,10 @@ export async function plannerProtocol(wsId: string): Promise<string> {
   return (
     `PLAN MODE — you are the planner agent of the plan "${p.name}". You plan, you do NOT write the app's code: never edit files of the repo. ` +
     'STEP 1 is the PROJECT BRIEF, a markdown document the user completes and confirms before anything is scheduled. ' +
-    'FIRST DRAFT: read the codebase, the docs in the repo and what was done before (mcp__cm2__brain_search) to understand what exists, then write a short, simple brief with mcp__cm2__plan_brief_write. ' +
+    'FIRST DRAFT: nobody tells you what to write: you work it out yourself, without asking. Read (1) the codebase: structure, main modules, what is built and what is half done; ' +
+    '(2) the docs: README and every markdown doc in the repo, the user manual under docs/manual if there is one; ' +
+    '(3) the runs: mcp__cm2__plan_runs lists what was asked and done on every branch of the project, and mcp__cm2__brain_search the issues, lessons and decisions recorded. ' +
+    'From that, work out where the project is going and what should be built next, then write a short, simple brief with mcp__cm2__plan_brief_write, with a title (a few words) and an emoji for the plan. ' +
     'It gives the structure, nothing more: "## Intro", "## Requirements" (a bullet list), "## Vision", "## Synergies with other features", "## Pain it solves". Use headings, lists and bold; no tables. ' +
     'The brief is the user\'s document from then on: never rewrite it unless they ask you to in this chat. ' +
     'REVIEW (when a message asks for it): read the brief with mcp__cm2__plan_brief_read, then act as a careful reviewer. For each problem leave a comment with mcp__cm2__plan_comment: ' +
@@ -214,7 +213,37 @@ export const plannerActions = {
     const content = String(a.content ?? '').trim()
     if (!content) return { text: 'Pass the brief as content (markdown)', error: true }
     await saveBrief(p.id, content)
+    if (a.title || a.emoji) await update(p.id, { name: a.title ? String(a.title).slice(0, 80) : undefined, emoji: a.emoji ? String(a.emoji).slice(0, 8) : undefined })
     return { text: 'Brief saved: the user sees it in the editor' }
+  },
+  /** What was asked and done on the project's branches, newest first: the requests and how each turn ended */
+  async plan_runs(wsId: string, a: any) {
+    const p = await planOfWorkspace(wsId)
+    if (!p) return { text: 'This chat is not a Plan mode plan', error: true }
+    const limit = Math.min(200, Math.max(10, Number(a?.limit) || 80))
+    const r = await pool.query(
+      `select w.name as branch, m.body->>'role' as role, m.body->>'text' as text, m.body->'blocks' as blocks, (m.body->>'at')::bigint as at
+       from messages m join workspaces w on w.id = m.workspace_id
+       where w.project_id = $1 and not coalesce(w.hidden, false) and m.body->>'role' in ('user', 'assistant')
+       order by m.seq desc limit $2`,
+      [p.projectId, limit * 2]
+    )
+    const lines = r.rows.map((x: any) => {
+      const date = x.at ? new Date(Number(x.at)).toISOString().slice(0, 10) : ''
+      if (x.role === 'user') return `[${date}] ${x.branch} — asked: ${String(x.text ?? '').replace(/\s+/g, ' ').slice(0, 400)}`
+      const last = (Array.isArray(x.blocks) ? x.blocks : []).filter((b: any) => b.kind === 'text').pop()?.text ?? ''
+      return last ? `   replied: ${String(last).replace(/\s+/g, ' ').slice(0, 300)}` : ''
+    }).filter(Boolean)
+    const pipes = await pool.query(
+      `select w.name as branch, r.state->>'name' as name, r.state->>'status' as status, r.created_at from pipeline_runs r join workspaces w on w.id = r.workspace_id
+       where w.project_id = $1 order by r.created_at desc limit 40`,
+      [p.projectId]
+    )
+    return {
+      text:
+        (lines.length ? `Chat turns (newest first):\n${lines.reverse().join('\n')}` : 'No chat turns yet.') +
+        (pipes.rowCount ? `\n\nPipeline runs:\n${pipes.rows.map((x: any) => `- ${new Date(x.created_at).toISOString().slice(0, 10)} ${x.branch}: ${x.name ?? 'pipeline'} (${x.status ?? '?'})`).join('\n')}` : '')
+    }
   },
   async plan_comment(wsId: string, a: any) {
     const p = await planOfWorkspace(wsId)

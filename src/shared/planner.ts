@@ -42,8 +42,8 @@ export type BriefComment = {
 
 export type PlannerApi = {
   list(projectId?: string | null): Promise<Plan[]>
-  /** Makes the plan and its planner chat, and asks the planner for the first draft of the brief */
-  create(d: { projectId: string; name: string; emoji: string; idea: string }): Promise<Plan>
+  /** Makes the plan and its planner chat; the planner drafts the brief (and names the plan) from the codebase, the docs and the runs */
+  create(d: { projectId: string }): Promise<Plan>
   update(id: string, patch: Partial<Pick<Plan, 'name' | 'emoji'>>): Promise<Plan>
   remove(id: string): Promise<void>
   get(id: string): Promise<Plan>

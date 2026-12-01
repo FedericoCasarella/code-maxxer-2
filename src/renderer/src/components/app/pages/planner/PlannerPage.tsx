@@ -11,13 +11,11 @@ import { EmptyState } from '../../../affect/empty-state'
 import { GradientFloor } from '../../../affect/gradient-floor'
 import { InlineDiff } from '../../../affect/inline-diff'
 import { ListTable, period } from '../../../affect/list-table'
-import { TextArea } from '../../../affect/text-area'
-import { TextField } from '../../../affect/text-field'
 import { Tooltip } from '../../../affect/tooltip'
 import { PageHeader } from '../../PageHeader'
 import { ProjectPicker, usePickedProject } from '../../ProjectPicker'
 import { Marquee } from '../../Marquee'
-import { FeatureIcon, FeatureIconPicker } from '../designer/FeatureIcon'
+import { FeatureIcon } from '../designer/FeatureIcon'
 import { BriefEditor, type BriefEditorHandle } from './BriefEditor'
 import { Chat } from '../../Center'
 
@@ -44,6 +42,19 @@ function PlanList({ leftCollapsed, onExpandLeft }: { leftCollapsed: boolean; onE
   const [projectId, setProjectId] = usePickedProject()
   const [items, setItems] = useState<Plan[] | null>(null)
   const [creating, setCreating] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  // A new plan needs nothing from the user: the planner drafts the brief and names it
+  const create = async () => {
+    if (!projectId) return
+    setCreating(true)
+    setError(null)
+    try {
+      actions.openPlanner((await window.cm.planner.create({ projectId })).id)
+    } catch (e) {
+      setError(t(clean(e)))
+      setCreating(false)
+    }
+  }
   const [toDelete, setToDelete] = useState<Plan | null>(null)
   useEffect(() => {
     if (!projectId) return
@@ -69,18 +80,19 @@ function PlanList({ leftCollapsed, onExpandLeft }: { leftCollapsed: boolean; onE
             <ProjectPicker value={projectId} onChange={(id) => id && setProjectId(id)} />
             <div className="flex-1" />
             {!!items?.length && (
-              <Button size="sm" iconRight={<Plus size={13} />} onClick={() => setCreating(true)} disabled={!projectId}>
+              <Button size="sm" iconRight={<Plus size={13} />} loading={creating} onClick={() => void create()} disabled={!projectId}>
                 {t('New')}
               </Button>
             )}
           </div>
+          {error && <div className="mb-3 rounded-lg bg-bad/10 px-3 py-2 text-[12px] text-bad">{error}</div>}
           {items && items.length === 0 ? (
             <EmptyState
               icon={<Sparkles size={18} />}
               title={t('No plans yet')}
               text={t('Describe what you want to build: the planner writes the brief, then schedules the features and hands them to Work mode.')}
               action={
-                <Button size="sm" iconRight={<Plus size={13} />} onClick={() => setCreating(true)} disabled={!projectId}>
+                <Button size="sm" iconRight={<Plus size={13} />} loading={creating} onClick={() => void create()} disabled={!projectId}>
                   {t('New')}
                 </Button>
               }
@@ -97,7 +109,7 @@ function PlanList({ leftCollapsed, onExpandLeft }: { leftCollapsed: boolean; onE
                   render: (p) => (
                     <div className="flex items-center gap-2.5 py-1">
                       <span className="grid size-7 shrink-0 place-items-center rounded-lg border border-line bg-panel text-ink"><FeatureIcon value={p.emoji} size={15} /></span>
-                      <Marquee className="min-w-0 font-medium text-ink" delay={300} hoverTarget=".plan-row">{p.name}</Marquee>
+                      <Marquee className="min-w-0 font-medium text-ink" delay={300} hoverTarget=".plan-row">{t(p.name)}</Marquee>
                     </div>
                   )
                 },
@@ -137,7 +149,6 @@ function PlanList({ leftCollapsed, onExpandLeft }: { leftCollapsed: boolean; onE
           )}
         </div>
       </div>
-      {creating && projectId && <NewPlanDialog projectId={projectId} onClose={() => setCreating(false)} />}
       {toDelete && (
         <AlertDialog
           open
@@ -154,56 +165,6 @@ function PlanList({ leftCollapsed, onExpandLeft }: { leftCollapsed: boolean; onE
         />
       )}
     </>
-  )
-}
-
-function NewPlanDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
-  const [emoji, setEmoji] = useState('🗺️')
-  const [name, setName] = useState('')
-  const [idea, setIdea] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const nameRef = useRef<HTMLInputElement>(null)
-  const create = async () => {
-    if (!name.trim()) return
-    setBusy(true)
-    setError(null)
-    try {
-      const p = await window.cm.planner.create({ projectId, name, emoji: emoji.trim(), idea })
-      onClose()
-      actions.openPlanner(p.id)
-    } catch (e) {
-      setError(clean(e))
-      setBusy(false)
-    }
-  }
-  return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && onClose()}
-      size="md"
-      title={t('New plan')}
-      initialFocus={nameRef}
-      footer={
-        <>
-          <Button variant="secondary" size="sm" onClick={onClose}>
-            {t('Cancel')}
-          </Button>
-          <Button size="sm" loading={busy} disabled={!name.trim()} onClick={() => void create()}>
-            {t('Create')}
-          </Button>
-        </>
-      }
-    >
-      <div className="flex flex-col gap-3">
-        <div className="flex gap-2">
-          <FeatureIconPicker value={emoji} onChange={setEmoji} />
-          <TextField ref={nameRef} className="flex-1" label={t('Name')} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('e.g. CRM')} />
-        </div>
-        <TextArea label={t('What you have in mind')} value={idea} onChange={(e) => setIdea(e.target.value)} minRows={4} maxRows={10} />
-        {error && <div className="rounded-lg bg-bad/10 px-3 py-2 text-[12px] text-bad">{error}</div>}
-      </div>
-    </Dialog>
   )
 }
 
@@ -260,7 +221,7 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
           <ArrowLeft size={14} />
         </button>
         <span className="grid size-6 shrink-0 place-items-center rounded-md border border-line bg-panel text-ink"><FeatureIcon value={plan.emoji} size={13} /></span>
-        <Marquee className="min-w-0 font-medium text-ink" delay={300}>{plan.name}</Marquee>
+        <Marquee className="min-w-0 font-medium text-ink" delay={300}>{t(plan.name)}</Marquee>
         <span className="text-mute">·</span>
         <span className="shrink-0 text-dim">{t('Project Brief')}</span>
         <Badge tone={STATUS[plan.brief.status].tone}>{t(STATUS[plan.brief.status].label)}</Badge>

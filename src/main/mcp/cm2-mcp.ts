@@ -170,7 +170,7 @@ async function app(action: string, args: unknown): Promise<string> {
   const r = await res.json()
   return r.text
 }
-const APP_ACTIONS = new Set(['recon', 'security_status', 'security_scan', 'security_update', 'env_info', 'env_exec', 'env_files', 'env_upload', 'automation_list', 'automation_save', 'automation_run', 'automation_pause', 'deploy_start', 'deploy_status', 'deploy_progress', 'project_link', 'terminal_run', 'terminal_read', 'branch_watch', 'db_list', 'db_schema', 'db_query', 'design_board_add', 'design_generate', 'design_link', 'design_artifact', 'design_stack_note', 'plan_brief_read', 'plan_brief_write', 'plan_comment', 'plan_review_done'])
+const APP_ACTIONS = new Set(['recon', 'security_status', 'security_scan', 'security_update', 'env_info', 'env_exec', 'env_files', 'env_upload', 'automation_list', 'automation_save', 'automation_run', 'automation_pause', 'deploy_start', 'deploy_status', 'deploy_progress', 'project_link', 'terminal_run', 'terminal_read', 'branch_watch', 'db_list', 'db_schema', 'db_query', 'design_board_add', 'design_generate', 'design_link', 'design_artifact', 'design_stack_note', 'plan_brief_read', 'plan_brief_write', 'plan_runs', 'plan_comment', 'plan_review_done'])
 
 async function browser(action: string, args: unknown): Promise<{ text: string; image?: string; error?: boolean }> {
   const url = process.env.CM2_BRIDGE_URL
@@ -641,8 +641,13 @@ const TOOLS = [
   },
   {
     name: 'plan_brief_write',
-    description: 'Plan mode only: write the Project Brief (markdown, replaces it all). For the first draft, or when the user asks you in the chat to change it.',
-    inputSchema: { type: 'object', properties: { content: { type: 'string' } }, required: ['content'] }
+    description: 'Plan mode only: write the Project Brief (markdown, replaces it all). For the first draft (with title and emoji: the plan\'s name), or when the user asks you in the chat to change it.',
+    inputSchema: { type: 'object', properties: { content: { type: 'string' }, title: { type: 'string' }, emoji: { type: 'string' } }, required: ['content'] }
+  },
+  {
+    name: 'plan_runs',
+    description: 'Plan mode only: what was asked and done on every branch of the project so far (the user\'s requests, how each turn ended, the pipeline runs), newest last.',
+    inputSchema: { type: 'object', properties: { limit: { type: 'number' } } }
   },
   {
     name: 'plan_comment',
