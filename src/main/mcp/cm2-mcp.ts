@@ -652,7 +652,7 @@ const TOOLS = [
   {
     name: 'plan_comment',
     description:
-      'Plan mode only, while reviewing: leave a comment on the brief. quote: the exact passage it is about, copied verbatim; text: what is missing, unclear or wrong, and the questions to answer; ' +
+      'Plan mode only, while reviewing: leave a comment on the brief. quote: the exact passage it is about, copied verbatim (a comment is anchored to it in the editor; "" only when it is about the whole brief); text: what is missing, unclear or wrong, and the questions to answer; ' +
       'suggestion (optional): a rewrite of the quoted passage in the same markdown, which replaces it if the user accepts it.',
     inputSchema: {
       type: 'object',

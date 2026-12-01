@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, CalendarDays, Check, CircleDot, History, ListChecks, MessageSquareText, MoreHorizontal, Plus, RefreshCw, Shapes, Sparkles, Trash2 } from 'lucide-react'
+import { ArrowLeft, CalendarDays, Check, CircleDot, History, FileText, ListChecks, MessageSquareText, TextQuote, MoreHorizontal, Plus, RefreshCw, Shapes, Sparkles, Trash2 } from 'lucide-react'
 import type { BriefComment, BriefVersion, Plan } from '@shared/planner'
 
 const trailLabels = () => ({ done: t('Confirmed'), pending: t('Draft'), running: t('In review'), empty: t('No versions yet') })
@@ -12,6 +12,7 @@ import { DropdownMenu } from '../../../affect/dropdown-menu'
 import { EmptyState } from '../../../affect/empty-state'
 import { AgentTrail, type TrailStep } from '../../../affect/agent-trail'
 import { TextArea } from '../../../affect/text-area'
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../../affect/resizable'
 import { InlineDiff } from '../../../affect/inline-diff'
 import { ListTable, period } from '../../../affect/list-table'
 import { Tooltip } from '../../../affect/tooltip'
@@ -22,6 +23,11 @@ import { FeatureIcon } from '../designer/FeatureIcon'
 import { BriefEditor, type BriefEditorHandle } from './BriefEditor'
 import { Chat } from '../../Center'
 
+/** Is a comment's passage still in the brief (as markdown or as the plain text it shows) */
+const quoteIn = (md: string, quote: string) => {
+  const plain = (x: string) => x.replace(/[*_`]/g, '').replace(/\s+/g, ' ')
+  return md.includes(quote) || plain(md).includes(plain(quote).trim())
+}
 const clean = (e: unknown) => String((e as Error).message).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 const STATUS = {
   draft: { label: 'Draft', tone: 'neutral' },
@@ -176,6 +182,7 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
   // The comments show only when asked for; a passage selected to comment on opens them with a draft
   const [showComments, setShowComments] = useState(false)
   const [draft, setDraft] = useState<{ quote: string; text: string } | null>(null)
+  const [picked, setPicked] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [ask, setAsk] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -282,7 +289,8 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
         />
       )}
       {error && <div className="mx-6 mt-3 rounded-lg bg-bad/10 px-3 py-2 text-[12px] text-bad">{error}</div>}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      <ResizablePanelGroup direction="horizontal" className="min-h-0 flex-1">
+        <ResizablePanel id="brief-text" defaultSize={72} minSize={40} className="flex">
         <div className="selectable flex min-w-0 flex-1 flex-col overflow-y-auto">
           <BriefEditor
             ref={editor}
@@ -294,10 +302,19 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
               setDraft({ quote, text: '' })
               setShowComments(true)
             }}
+            anchors={unresolved.filter((c) => c.quote).map((c) => ({ id: c.id, quote: c.quote }))}
+            onAnchor={(cid) => {
+              setShowComments(true)
+              setPicked(cid)
+              requestAnimationFrame(() => document.getElementById(`comment-${cid}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+            }}
           />
         </div>
+        </ResizablePanel>
+        <ResizableHandle withHandle />
+        <ResizablePanel id="brief-side" defaultSize={28} minSize={20} maxSize={55} className="flex">
         {/* Beside the brief: the versions it went through, or the comments when asked for */}
-        <aside className="flex w-[320px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-line px-4 py-4">
+        <aside className="flex min-w-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4">
           {showComments ? (
             <>
               {draft && (
@@ -318,24 +335,42 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
                 </div>
               )}
               {unresolved.length
-                ? unresolved.map((c) => <CommentCard key={c.id} c={c} onFocus={() => editor.current?.focusQuote(c.quote)} />)
+                ? unresolved.map((c) => (
+                    <CommentCard
+                      key={c.id}
+                      c={c}
+                      picked={picked === c.id}
+                      anchored={!c.quote || quoteIn(plan.brief.content, c.quote)}
+                      onFocus={() => {
+                        setPicked(c.id)
+                        editor.current?.focusQuote(c.quote)
+                      }}
+                    />
+                  ))
                 : !draft && <div className="text-[12.5px] text-dim">{t('No comments to resolve')}</div>}
             </>
           ) : (
             <AgentTrail title={t('Versions')} steps={trail} labels={trailLabels()} />
           )}
         </aside>
-      </div>
+        </ResizablePanel>
+      </ResizablePanelGroup>
     </>
   )
 }
 
 /** One comment (the reviewer's or the user's): the passage, what to fix, the rewrite as a diff to accept or reject; the planner can look at it again. */
-function CommentCard({ c, onFocus }: { c: BriefComment; onFocus: () => void }) {
+function CommentCard({ c, picked, anchored, onFocus }: { c: BriefComment; picked: boolean; anchored: boolean; onFocus: () => void }) {
   return (
-    <div className="flex flex-col gap-2 rounded-xl border border-line bg-panel p-3">
+    <div id={`comment-${c.id}`} className={`flex flex-col gap-2 rounded-xl border bg-panel p-3 ${picked ? 'border-line-strong' : 'border-line'}`}>
+      <div className="flex items-center gap-1.5 text-[11.5px] text-dim">
+        {c.quote ? <TextQuote size={12} className="shrink-0" /> : <FileText size={12} className="shrink-0" />}
+        <span>{c.quote ? (anchored ? t('On a passage') : t('On a passage no longer in the brief')) : t('On the whole brief')}</span>
+        <span className="flex-1" />
+        <span>{c.author === 'ai' ? t('Reviewer') : t('You')}</span>
+      </div>
       {c.quote && (
-        <button onClick={onFocus} className="line-clamp-3 border-l-2 border-line-strong pl-2 text-left text-[12px] text-dim hover:text-ink">
+        <button onClick={onFocus} disabled={!anchored} className="line-clamp-3 border-l-2 border-line-strong pl-2 text-left text-[12px] text-dim enabled:hover:text-ink">
           {c.quote}
         </button>
       )}

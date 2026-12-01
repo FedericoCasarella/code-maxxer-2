@@ -1,5 +1,9 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react'
 import { useEditor } from '@tiptap/react'
+import { Extension } from '@tiptap/core'
+import type { Node as PMNode } from '@tiptap/pm/model'
+import { Plugin, PluginKey } from '@tiptap/pm/state'
+import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
 import { Link, RichTextEditor } from '@/components/editor'
@@ -9,14 +13,95 @@ import { t } from '@/lib/i18n'
 import { MessageSquarePlus } from 'lucide-react'
 import { Button } from '../../../affect/button'
 
+/** A quote of the brief as plain text lines: no list, heading or quote markers, no bold, italic or code marks */
+const quoteLines = (quote: string) =>
+  quote.split('\n').map((l) => l.replace(/^\s*([-*+]|\d+\.|#+|>)\s+/, '').replace(/[*_`]/g, '').trim()).filter(Boolean)
+
+/** Where a piece of text sits in the document, also across bold, links and code inside one paragraph */
+function findText(doc: PMNode, needle: string): { from: number; to: number } | null {
+  let at: { from: number; to: number } | null = null
+  doc.descendants((node, pos) => {
+    if (at) return false
+    if (!node.isTextblock) return true
+    const i = node.textContent.indexOf(needle)
+    if (i < 0) return false
+    // Text offset -> document position, walking the paragraph's inline nodes
+    const map = (off: number) => {
+      let acc = 0
+      let res: number | null = null
+      node.forEach((child, o) => {
+        const len = child.isText ? child.text!.length : 0
+        if (res === null && off <= acc + len) res = pos + 1 + o + (off - acc)
+        acc += len
+      })
+      return res ?? pos + 1 + node.content.size
+    }
+    at = { from: map(i), to: map(i + needle.length) }
+    return false
+  })
+  return at
+}
+
+export type BriefAnchor = { id: string; quote: string }
+const anchorsKey = new PluginKey<DecorationSet>('briefAnchors')
+const decorate = (doc: PMNode, anchors: BriefAnchor[]) =>
+  DecorationSet.create(
+    doc,
+    anchors.flatMap((a) =>
+      quoteLines(a.quote).flatMap((line) => {
+        const r = findText(doc, line)
+        return r ? [Decoration.inline(r.from, r.to, { class: 'cm-anchor', 'data-comment': a.id }, { id: a.id })] : []
+      })
+    )
+  )
+
 export type BriefEditorHandle = {
   /** Selects the passage a comment quotes and scrolls to it */
   focusQuote(quote: string): void
 }
 
 /** The Project Brief as rich text (editorcn), saved as markdown a moment after each change. */
-export const BriefEditor = forwardRef<BriefEditorHandle, { content: string; editable: boolean; placeholder?: string; onChange: (markdown: string) => void; /** Comment on the selected passage */ onComment?: (quote: string) => void }>(
-  function BriefEditor({ content, editable, placeholder, onChange, onComment }, ref) {
+export const BriefEditor = forwardRef<BriefEditorHandle, {
+    content: string
+    editable: boolean
+    placeholder?: string
+    onChange: (markdown: string) => void
+    /** Comment on the selected passage */
+    onComment?: (quote: string) => void
+    /** The open comments' passages, highlighted in the text */
+    anchors?: BriefAnchor[]
+    /** A highlighted passage was clicked: its comment */
+    onAnchor?: (commentId: string) => void
+  }>(
+  function BriefEditor({ content, editable, placeholder, onChange, onComment, anchors, onAnchor }, ref) {
+    const anchorsRef = useRef<BriefAnchor[]>(anchors ?? [])
+    anchorsRef.current = anchors ?? []
+    const onAnchorRef = useRef(onAnchor)
+    onAnchorRef.current = onAnchor
+    const Anchors = useMemo(
+      () =>
+        Extension.create({
+          name: 'briefAnchors',
+          addProseMirrorPlugins: () => [
+            new Plugin<DecorationSet>({
+              key: anchorsKey,
+              state: {
+                init: (_, st) => decorate(st.doc, anchorsRef.current),
+                apply: (tr, old) => (tr.docChanged || tr.getMeta(anchorsKey) ? decorate(tr.doc, anchorsRef.current) : old)
+              },
+              props: {
+                decorations: (st) => anchorsKey.getState(st),
+                handleClick: (_view, _pos, e) => {
+                  const id = (e.target as HTMLElement | null)?.closest?.('[data-comment]')?.getAttribute('data-comment')
+                  if (id) onAnchorRef.current?.(id)
+                  return false
+                }
+              }
+            })
+          ]
+        }),
+      []
+    )
     const hint = useRef(placeholder)
     hint.current = placeholder
     const save = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -30,7 +115,8 @@ export const BriefEditor = forwardRef<BriefEditorHandle, { content: string; edit
         StarterKit.configure({ link: false }),
         Link,
         Placeholder.configure({ placeholder: () => hint.current ?? t('Write the brief…') }),
-        Markdown.configure({ pasteMarkdown: true })
+        Markdown.configure({ pasteMarkdown: true }),
+        Anchors
       ],
       content,
       contentType: 'markdown',
@@ -52,20 +138,17 @@ export const BriefEditor = forwardRef<BriefEditorHandle, { content: string; edit
       editor.commands.setContent(content, { contentType: 'markdown', emitUpdate: false })
     }, [editor, content])
     useEffect(() => () => void (save.current && clearTimeout(save.current)), [])
+    // New or resolved comments: highlight their passages again
+    const anchorKey = (anchors ?? []).map((a) => a.id + a.quote).join('|')
+    useEffect(() => {
+      if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(anchorsKey, true))
+    }, [editor, anchorKey])
 
     useImperativeHandle(ref, () => ({
       focusQuote(quote) {
         if (!editor || !quote) return
-        // The first line of the quote, found in the text of the document
-        const needle = quote.split('\n').map((l) => l.replace(/^\s*([-*+]|\d+\.|#+|>)\s+/, '').replace(/[*_`]/g, '').trim()).find(Boolean)
-        if (!needle) return
-        let at: { from: number; to: number } | null = null
-        editor.state.doc.descendants((node, pos) => {
-          if (at || !node.isText || !node.text) return !at
-          const i = node.text.indexOf(needle)
-          if (i >= 0) at = { from: pos + i, to: pos + i + needle.length }
-          return !at
-        })
+        const line = quoteLines(quote)[0]
+        const at = line ? findText(editor.state.doc, line) : null
         if (at) editor.chain().focus().setTextSelection(at).scrollIntoView().run()
       }
     }), [editor])
