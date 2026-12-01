@@ -27,9 +27,12 @@ import { BriefEditor, type BriefEditorHandle } from './BriefEditor'
 import { Chat } from '../../Center'
 
 /** Is a comment's passage still in the brief (as markdown or as the plain text it shows) */
-const quoteIn = (md: string, quote: string) => {
-  const plain = (x: string) => x.replace(/[*_`]/g, '').replace(/\s+/g, ' ')
-  return md.includes(quote) || plain(md).includes(plain(quote).trim())
+const plain = (x: string) => x.replace(/[*_`]/g, '').replace(/\s+/g, ' ')
+const quoteIn = (md: string, quote: string) => md.includes(quote) || plain(md).includes(plain(quote).trim())
+/** Where a comment's passage sits in the brief (its plain text), or after the end when it is gone */
+const quoteAt = (md: string, quote: string) => {
+  const i = plain(md).indexOf(plain(quote).trim())
+  return i < 0 ? Number.MAX_SAFE_INTEGER : i
 }
 const clean = (e: unknown) => String((e as Error).message).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 const STATUS = {
@@ -249,7 +252,9 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
   if (!plan) return null
   const reviewing = plan.brief.status === 'review'
   const open = comments.filter((c) => !c.resolved && c.author === 'ai')
-  const unresolved = comments.filter((c) => !c.resolved)
+  // In the order of the passages they are on: the whole brief first, passages gone from it last
+  const where = (c: BriefComment) => (c.quote ? quoteAt(plan.brief.content, c.quote) : -1)
+  const unresolved = comments.filter((c) => !c.resolved).sort((a, b) => where(a) - where(b))
   const addComment = async () => {
     if (!draft?.text.trim()) return
     setComments(await window.cm.planner.addComment(id, draft.quote, draft.text))
