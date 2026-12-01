@@ -494,4 +494,6 @@ export default {
   'Analyze again': 'Rianalizza',
   'Look again at this comment against the brief as it is now, and update it.': 'Rianalizza questo commento rispetto al brief com\'è adesso e aggiornalo.',
   'Write the comment first': 'Scrivi prima il commento',
+  'Reviewer': 'Revisore',
+  'You': 'Tu',
 }

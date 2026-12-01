@@ -208,12 +208,24 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
     setComments(await window.cm.planner.addComment(id, draft.quote, draft.text))
     setDraft(null)
   }
-  // The versions as a trail: the confirmed ones, then the one being written
+  // The versions as a trail: the confirmed ones, then the one being written; under each, the comments made on it
+  const asc = [...versions].reverse()
+  const notes = (from: number, to: number) =>
+    comments
+      .filter((c) => c.at > from && c.at <= to)
+      .map((c) => ({ id: c.id, title: c.text.split('\n')[0], state: c.resolved ? ('done' as const) : ('pending' as const), detail: c.author === 'ai' ? t('Reviewer') : t('You') }))
   const trail: TrailStep[] = [
-    ...[...versions].reverse().map((v) => ({ id: `v${v.version}`, title: t('Version {n}', { n: v.version }), state: 'done' as const, duration: new Date(v.at).toLocaleDateString() })),
+    ...asc.map((v, i) => ({
+      id: `v${v.version}`, title: t('Version {n}', { n: v.version }), state: 'done' as const,
+      duration: new Date(v.at).toLocaleDateString(), substeps: notes(i ? asc[i - 1].at : 0, v.at)
+    })),
     ...(plan.brief.status === 'confirmed'
       ? []
-      : [{ id: 'next', title: t('Version {n}', { n: plan.brief.version + 1 }), ...(reviewing ? { state: 'running' as const, status: t('In review') } : { state: 'pending' as const }) }])
+      : [{
+          id: 'next', title: t('Version {n}', { n: plan.brief.version + 1 }),
+          substeps: notes(asc.length ? asc[asc.length - 1].at : 0, Infinity),
+          ...(reviewing ? { state: 'running' as const, status: t('In review') } : { state: 'pending' as const })
+        }])
   ]
   const empty = !plan.brief.content.trim()
   const why = empty ? t('The brief is empty') : reviewing ? t('The review is still running') : open.length ? t('Resolve the reviewer\'s comments first') : null
@@ -242,16 +254,18 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
         <span className="shrink-0 text-dim">{t('Project Brief')}</span>
         <Badge tone={STATUS[plan.brief.status].tone}>{t(STATUS[plan.brief.status].label)}</Badge>
         <div className="flex-1" />
-        <Button size="sm" variant={showComments ? 'secondary' : 'ghost'} iconRight={<MessageSquareText size={13} />} onClick={() => setShowComments((v) => !v)}>
-          {open.length ? t('Comments ({n})', { n: open.length }) : t('Comments')}
-        </Button>
-        <Tooltip content={why ?? t('The reviewer checks the brief: with nothing to fix it is closed as a new version')}>
-          <span>
-            <Button size="sm" iconRight={<Check size={13} />} loading={busy || reviewing} disabled={!!why || plan.brief.status === 'confirmed'} onClick={() => void run()}>
-              {reviewing ? t('In review') : t('Confirm brief')}
-            </Button>
-          </span>
-        </Tooltip>
+        <div className="no-drag flex shrink-0 items-center gap-2">
+          <Button size="sm" variant={showComments ? 'secondary' : 'ghost'} iconRight={<MessageSquareText size={13} />} onClick={() => setShowComments((v) => !v)}>
+            {open.length ? t('Comments ({n})', { n: open.length }) : t('Comments')}
+          </Button>
+          <Tooltip content={why ?? t('The reviewer checks the brief: with nothing to fix it is closed as a new version')}>
+            <span>
+              <Button size="sm" iconRight={<Check size={13} />} loading={busy || reviewing} disabled={!!why || plan.brief.status === 'confirmed'} onClick={() => void run()}>
+                {reviewing ? t('In review') : t('Confirm brief')}
+              </Button>
+            </span>
+          </Tooltip>
+        </div>
       </PageHeader>
       {error && <div className="mx-6 mt-3 rounded-lg bg-bad/10 px-3 py-2 text-[12px] text-bad">{error}</div>}
       <div className="flex min-h-0 flex-1 overflow-hidden">
