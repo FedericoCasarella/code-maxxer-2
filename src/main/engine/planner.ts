@@ -205,6 +205,7 @@ export async function plannerProtocol(wsId: string): Promise<string> {
     'quote the exact passage it is about (copied verbatim from the brief, a sentence or a list item), say what is missing, unclear or wrong, ask the questions that must be answered, ' +
     'and when you can, give a rewrite of that passage as suggestion (it replaces the quote if the user accepts it: same markdown, only that passage). ' +
     'Cover gaps in requirements, edge cases, security, data, roles, and conflicts with what the codebase already does. A few sharp comments beat many small ones. ' +
+    'Write each comment as short markdown that reads at a glance: one line saying the problem, then options or questions as a bullet list (never "(a) … (b) …" inline), key words in bold. ' +
     'Then call mcp__cm2__plan_review_done with a one-line summary, and reply in one or two lines. ' +
     'ONE COMMENT AGAIN (when a message asks you to look again at [comment <id>], the user\'s or yours): read the brief as it is now, then update that comment with mcp__cm2__plan_comment_update: ' +
     'a sharper text, the quote copied verbatim from the brief, a rewrite as suggestion; or resolved: true when the brief already answers it. Reply in one line. ' +

@@ -405,6 +405,10 @@ body {
 /* The brief as a page: no frame, no background, the text fills the center */
 .cm-rte--page.rte-root { border: 0; border-radius: 0; background: transparent; }
 .cm-rte--page .rte-toolbar { border-radius: 0; }
+/* A comment just picked from its passage: the background pulses for 2s */
+@keyframes cm-pulse { 0%, 50%, 100% { background-color: var(--color-panel); } 25%, 75% { background-color: color-mix(in srgb, var(--aui-warning) 18%, var(--color-panel)); } }
+.cm-pulse { animation: cm-pulse 2s ease-in-out; }
+@media (prefers-reduced-motion: reduce) { .cm-pulse { animation: none; background-color: color-mix(in srgb, var(--aui-warning) 12%, var(--color-panel)); } }
 /* A passage an open comment is on */
 .cm-rte .cm-anchor { background: color-mix(in srgb, var(--aui-warning, #f5a524) 16%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--aui-warning, #f5a524) 55%, transparent); cursor: pointer; }
 .cm-rte--page .rte-content .ProseMirror { min-height: calc(100vh - 140px); padding: 20px 24px 30vh; }

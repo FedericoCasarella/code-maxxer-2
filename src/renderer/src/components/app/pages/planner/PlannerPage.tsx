@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import Markdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import { ArrowLeft, CalendarDays, Check, CircleDot, History, FileText, ListChecks, MessageSquareText, TextQuote, MoreHorizontal, Plus, RefreshCw, Shapes, Sparkles, Trash2 } from 'lucide-react'
 import type { BriefComment, BriefVersion, Plan } from '@shared/planner'
 
@@ -183,6 +185,12 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
   const [showComments, setShowComments] = useState(false)
   const [draft, setDraft] = useState<{ quote: string; text: string } | null>(null)
   const [picked, setPicked] = useState<string | null>(null)
+  const [pulse, setPulse] = useState<string | null>(null)
+  useEffect(() => {
+    if (!pulse) return
+    const tm = setTimeout(() => setPulse(null), 2000)
+    return () => clearTimeout(tm)
+  }, [pulse])
   const [busy, setBusy] = useState(false)
   const [ask, setAsk] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -306,7 +314,12 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
             onAnchor={(cid) => {
               setShowComments(true)
               setPicked(cid)
-              requestAnimationFrame(() => document.getElementById(`comment-${cid}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+              setPulse(null)
+              // At the top of the column, then its background pulses for 2s so it is found at once
+              requestAnimationFrame(() => {
+                document.getElementById(`comment-${cid}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+                setPulse(cid)
+              })
             }}
           />
         </div>
@@ -340,6 +353,7 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
                       key={c.id}
                       c={c}
                       picked={picked === c.id}
+                      pulse={pulse === c.id}
                       anchored={!c.quote || quoteIn(plan.brief.content, c.quote)}
                       onFocus={() => {
                         setPicked(c.id)
@@ -348,6 +362,8 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
                     />
                   ))
                 : !draft && <div className="text-[12.5px] text-dim">{t('No comments to resolve')}</div>}
+              {/* Room under the last comment, so any of them can scroll to the top of the column */}
+              {unresolved.length > 0 && <div aria-hidden className="h-[60vh] shrink-0" />}
             </>
           ) : (
             <AgentTrail title={t('Versions')} steps={trail} labels={trailLabels()} />
@@ -360,9 +376,9 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
 }
 
 /** One comment (the reviewer's or the user's): the passage, what to fix, the rewrite as a diff to accept or reject; the planner can look at it again. */
-function CommentCard({ c, picked, anchored, onFocus }: { c: BriefComment; picked: boolean; anchored: boolean; onFocus: () => void }) {
+function CommentCard({ c, picked, pulse, anchored, onFocus }: { c: BriefComment; picked: boolean; pulse: boolean; anchored: boolean; onFocus: () => void }) {
   return (
-    <div id={`comment-${c.id}`} className={`flex flex-col gap-2 rounded-xl border bg-panel p-3 ${picked ? 'border-line-strong' : 'border-line'}`}>
+    <div id={`comment-${c.id}`} className={`flex shrink-0 scroll-mt-4 flex-col gap-2 rounded-xl border bg-panel p-3 ${picked ? 'border-line-strong' : 'border-line'} ${pulse ? 'cm-pulse' : ''}`}>
       <div className="flex items-center gap-1.5 text-[11.5px] text-dim">
         {c.quote ? <TextQuote size={12} className="shrink-0" /> : <FileText size={12} className="shrink-0" />}
         <span>{c.quote ? (anchored ? t('On a passage') : t('On a passage no longer in the brief')) : t('On the whole brief')}</span>
@@ -374,7 +390,9 @@ function CommentCard({ c, picked, anchored, onFocus }: { c: BriefComment; picked
           {c.quote}
         </button>
       )}
-      <div className="selectable whitespace-pre-wrap text-[13px] leading-relaxed text-ink">{c.text}</div>
+      <div className="selectable prose-chat text-[13px] leading-relaxed text-ink">
+        <Markdown remarkPlugins={[remarkGfm]}>{c.text}</Markdown>
+      </div>
       {c.suggestion != null && c.quote ? (
         <InlineDiff label={t('Suggested by the reviewer')} original={c.quote} suggested={c.suggestion} onDone={(text) => void window.cm.planner.applyComment(c.id, text)} />
       ) : null}
