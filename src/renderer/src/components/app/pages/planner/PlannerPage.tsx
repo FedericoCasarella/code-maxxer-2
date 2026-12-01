@@ -37,12 +37,42 @@ const STATUS = {
   confirmed: { label: 'Confirmed', tone: 'success' }
 } as const
 
-/** Plan mode's center: the list of plans, or one plan's Project Brief. */
+const SPLIT_KEY = 'cm2.planner.split'
+const readSplit = () => {
+  try {
+    const v = Number(localStorage.getItem(SPLIT_KEY))
+    return v >= 18 && v <= 55 ? v : 28
+  } catch {
+    return 28
+  }
+}
+const saveSplit = (v: number | undefined) => {
+  try {
+    if (v) localStorage.setItem(SPLIT_KEY, String(Math.round(v)))
+  } catch { /* ignore */ }
+}
+
+/** Plan mode's center: the list of plans, or one plan's Project Brief with the planner's chat beside it (its own split, as in Design mode). */
 export function PlannerPage({ planId, leftCollapsed, onExpandLeft }: { planId: string | null; leftCollapsed: boolean; onExpandLeft: () => void }) {
+  const [split] = useState(readSplit)
+  if (!planId)
+    return (
+      <div className="relative isolate flex min-h-0 flex-1 flex-col">
+        <PlanList leftCollapsed={leftCollapsed} onExpandLeft={onExpandLeft} />
+      </div>
+    )
   return (
-    <div className="relative isolate flex min-h-0 flex-1 flex-col">
-      {planId ? <PlanBrief id={planId} leftCollapsed={leftCollapsed} onExpandLeft={onExpandLeft} /> : <PlanList leftCollapsed={leftCollapsed} onExpandLeft={onExpandLeft} />}
-    </div>
+    <ResizablePanelGroup direction="horizontal" className="min-h-0 flex-1" onLayout={(sz) => saveSplit(sz[1])}>
+      <ResizablePanel defaultSize={100 - split} minSize={45} className="flex">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <PlanBrief id={planId} leftCollapsed={leftCollapsed} onExpandLeft={onExpandLeft} />
+        </div>
+      </ResizablePanel>
+      <ResizableHandle withHandle />
+      <ResizablePanel defaultSize={split} minSize={18} maxSize={55} className="flex">
+        <PlannerChat planId={planId} />
+      </ResizablePanel>
+    </ResizablePanelGroup>
   )
 }
 
@@ -414,12 +444,12 @@ function CommentCard({ c, picked, pulse, anchored, onFocus }: { c: BriefComment;
 }
 
 /** The right side in Plan mode: the planner's chat (the brief, its review, questions). */
-export function PlannerChat({ planId }: { planId: string }) {
+function PlannerChat({ planId }: { planId: string }) {
   const [wsId, setWsId] = useState<string | null>(null)
   useEffect(() => void window.cm.planner.get(planId).then((p) => setWsId(p.workspaceId), () => setWsId(null)), [planId])
   if (!wsId) return null
   return (
-    <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col border-l border-line bg-panel">
+    <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col bg-panel">
       <Chat wsId={wsId} designer={{ heading: t('Talk to the planner'), controls: null, mode: 'plan' }} />
     </div>
   )

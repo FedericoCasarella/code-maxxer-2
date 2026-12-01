@@ -24,7 +24,7 @@ import { SecurityPage } from './components/app/pages/SecurityPage'
 import { DocsPage } from './components/app/pages/DocsPage'
 import { AutomationsPage } from './components/app/pages/AutomationsPage'
 import { BlurCrossfade } from './components/affect/blur-crossfade'
-import { PlannerChat, PlannerPage } from './components/app/pages/planner/PlannerPage'
+import { PlannerPage } from './components/app/pages/planner/PlannerPage'
 import { DesignerPage } from './components/app/pages/designer/DesignerPage'
 import { DesignFeaturePage } from './components/app/pages/designer/DesignFeaturePage'
 import { Toaster } from './components/affect/toaster'
@@ -64,8 +64,8 @@ export function App() {
     return () => window.removeEventListener('resize', on)
   }, [])
   const planId = useStore((s) => s.planId)
-  // Plan mode: the planner's chat on the right, once a plan is open
-  const showRight = view === 'chat' || (view === 'planner' && !!planId)
+  // Plan mode keeps the planner's chat in its own page (its own split), not in this drawer
+  const showRight = view === 'chat'
   // Something asked for the right drawer (e.g. "2 scheduled runs"): unfold it.
   const rightOpenTick = useStore((s) => s.rightOpenTick)
   useEffect(() => {
@@ -233,7 +233,7 @@ export function App() {
             <ResizableHandle {...handleProps('right', right)} />
             <ResizablePanel ref={rightEl} id={`pane-right-${gen}`} defaultSize={pct(rightW)} style={{ flex: `0 0 ${rightW}px` }} className="flex">
               <ErrorBoundary where="drawer" resetKey={selectedWs}>
-                {view === 'planner' && planId ? <PlannerChat planId={planId} /> : <RightDrawer workspaceId={selectedWs} onCollapse={() => right.setCollapsed(true)} />}
+                <RightDrawer workspaceId={selectedWs} onCollapse={() => right.setCollapsed(true)} />
               </ErrorBoundary>
             </ResizablePanel>
           </>
