@@ -55,6 +55,10 @@ export type PlannerApi = {
   confirm(id: string): Promise<Plan>
   comments(id: string): Promise<BriefComment[]>
   resolveComment(commentId: string, resolved: boolean): Promise<void>
+  /** The user's comment on a passage they selected in the editor */
+  addComment(id: string, quote: string, text: string): Promise<BriefComment[]>
+  /** The planner looks at one comment again; prompt: the ask in the user's language */
+  reanalyzeComment(commentId: string, prompt: string): Promise<void>
   /** Puts the passage as decided in the diff (default: the reviewer's suggestion) in the brief and resolves the comment */
   applyComment(commentId: string, text?: string): Promise<Plan>
   versions(id: string): Promise<BriefVersion[]>

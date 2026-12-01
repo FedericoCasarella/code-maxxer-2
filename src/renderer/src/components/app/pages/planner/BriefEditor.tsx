@@ -6,6 +6,8 @@ import { Link, RichTextEditor } from '@/components/editor'
 import { Markdown } from '@/components/extensions/markdown'
 import '@/components/editor/style.css'
 import { t } from '@/lib/i18n'
+import { MessageSquarePlus } from 'lucide-react'
+import { Button } from '../../../affect/button'
 
 export type BriefEditorHandle = {
   /** Selects the passage a comment quotes and scrolls to it */
@@ -13,8 +15,8 @@ export type BriefEditorHandle = {
 }
 
 /** The Project Brief as rich text (editorcn), saved as markdown a moment after each change. */
-export const BriefEditor = forwardRef<BriefEditorHandle, { content: string; editable: boolean; placeholder?: string; onChange: (markdown: string) => void }>(
-  function BriefEditor({ content, editable, placeholder, onChange }, ref) {
+export const BriefEditor = forwardRef<BriefEditorHandle, { content: string; editable: boolean; placeholder?: string; onChange: (markdown: string) => void; /** Comment on the selected passage */ onComment?: (quote: string) => void }>(
+  function BriefEditor({ content, editable, placeholder, onChange, onComment }, ref) {
     const hint = useRef(placeholder)
     hint.current = placeholder
     const save = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -106,7 +108,22 @@ export const BriefEditor = forwardRef<BriefEditorHandle, { content: string; edit
           </RichTextEditor.ControlsGroup>
         </RichTextEditor.Toolbar>
         <RichTextEditor.Content />
-        <RichTextEditor.BubbleMenu editor={editor} />
+        <RichTextEditor.BubbleMenu editor={editor}>
+          {onComment && editor ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              iconRight={<MessageSquarePlus size={13} />}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                const { from, to } = editor.state.selection
+                onComment(editor.state.doc.textBetween(from, to, '\n').trim())
+              }}
+            >
+              {t('Comment')}
+            </Button>
+          ) : null}
+        </RichTextEditor.BubbleMenu>
       </RichTextEditor>
     )
   }

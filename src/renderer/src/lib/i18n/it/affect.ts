@@ -488,4 +488,10 @@ export default {
   'Versions': 'Versioni',
   'No comments to resolve': 'Nessun commento da risolvere',
   'Version {n}': 'Versione {n}',
+  'Comments ({n})': 'Commenti ({n})',
+  'Comment': 'Commenta',
+  'No versions yet': 'Ancora nessuna versione',
+  'Analyze again': 'Rianalizza',
+  'Look again at this comment against the brief as it is now, and update it.': 'Rianalizza questo commento rispetto al brief com\'è adesso e aggiornalo.',
+  'Write the comment first': 'Scrivi prima il commento',
 }

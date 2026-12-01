@@ -404,4 +404,5 @@ body {
 .cm-rte .rte-content { font-size: 14.5px; color: var(--color-ink); }
 /* The brief as a page: no frame, no background, the text fills the center */
 .cm-rte--page.rte-root { border: 0; border-radius: 0; background: transparent; }
+.cm-rte--page .rte-toolbar { border-radius: 0; }
 .cm-rte--page .rte-content .ProseMirror { min-height: calc(100vh - 140px); padding: 20px 24px 30vh; }

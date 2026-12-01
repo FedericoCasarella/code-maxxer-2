@@ -1062,7 +1062,7 @@ function handlers() {
   })
   // Plan mode: plans written up as a brief with the planner agent
   planner.setPlannerWiring({ emit, send: sendNow, stop: (wsId) => orch.stop(wsId) })
-  for (const m of ['list', 'create', 'update', 'remove', 'get', 'saveBrief', 'review', 'confirm', 'comments', 'resolveComment', 'applyComment', 'versions'] as const)
+  for (const m of ['list', 'create', 'update', 'remove', 'get', 'saveBrief', 'review', 'confirm', 'comments', 'resolveComment', 'addComment', 'reanalyzeComment', 'applyComment', 'versions'] as const)
     ipcMain.handle(`planner:${m}`, (_e, ...a: unknown[]) => (planner[m] as (...x: unknown[]) => unknown)(...a))
   for (const [name, fn] of Object.entries(planner.plannerActions))
     registerAppAction(name, async (wsId, args) => {

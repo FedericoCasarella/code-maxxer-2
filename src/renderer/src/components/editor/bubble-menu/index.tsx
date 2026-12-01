@@ -1,7 +1,7 @@
 import { isTextSelection } from "@tiptap/core";
 import type { Editor } from "@tiptap/react";
 import { BubbleMenu as TiptapBubbleMenu } from "@tiptap/react/menus";
-import { useCallback } from "react";
+import { useCallback, type ReactNode } from "react";
 
 import { Separator } from "../ui";
 import { ColorSelector } from "./color-selector";
@@ -9,9 +9,11 @@ import { TextButtons, getTextItems } from "./text-buttons";
 
 export interface BubbleMenuProps {
   editor: Editor | null;
+  /** code-maxxer: extra actions on the selection, after the formatting ones */
+  children?: ReactNode;
 }
 
-export const BubbleMenu = ({ editor }: BubbleMenuProps) => {
+export const BubbleMenu = ({ editor, children }: BubbleMenuProps) => {
   const shouldShow = useCallback(
     ({
       editor: ed,
@@ -59,6 +61,8 @@ export const BubbleMenu = ({ editor }: BubbleMenuProps) => {
         {hasText && <TextButtons editor={editor} />}
         {hasText && hasColor && <Separator />}
         {hasColor && <ColorSelector editor={editor} />}
+        {children && <Separator />}
+        {children}
       </div>
     </TiptapBubbleMenu>
   );

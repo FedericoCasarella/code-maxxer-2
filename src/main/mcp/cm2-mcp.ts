@@ -170,7 +170,7 @@ async function app(action: string, args: unknown): Promise<string> {
   const r = await res.json()
   return r.text
 }
-const APP_ACTIONS = new Set(['recon', 'security_status', 'security_scan', 'security_update', 'env_info', 'env_exec', 'env_files', 'env_upload', 'automation_list', 'automation_save', 'automation_run', 'automation_pause', 'deploy_start', 'deploy_status', 'deploy_progress', 'project_link', 'terminal_run', 'terminal_read', 'branch_watch', 'db_list', 'db_schema', 'db_query', 'design_board_add', 'design_generate', 'design_link', 'design_artifact', 'design_stack_note', 'plan_brief_read', 'plan_brief_write', 'plan_runs', 'plan_comment', 'plan_review_done'])
+const APP_ACTIONS = new Set(['recon', 'security_status', 'security_scan', 'security_update', 'env_info', 'env_exec', 'env_files', 'env_upload', 'automation_list', 'automation_save', 'automation_run', 'automation_pause', 'deploy_start', 'deploy_status', 'deploy_progress', 'project_link', 'terminal_run', 'terminal_read', 'branch_watch', 'db_list', 'db_schema', 'db_query', 'design_board_add', 'design_generate', 'design_link', 'design_artifact', 'design_stack_note', 'plan_brief_read', 'plan_brief_write', 'plan_runs', 'plan_comment', 'plan_comment_update', 'plan_review_done'])
 
 async function browser(action: string, args: unknown): Promise<{ text: string; image?: string; error?: boolean }> {
   const url = process.env.CM2_BRIDGE_URL
@@ -658,6 +658,17 @@ const TOOLS = [
       type: 'object',
       properties: { quote: { type: 'string' }, text: { type: 'string' }, suggestion: { type: 'string' } },
       required: ['quote', 'text']
+    }
+  },
+  {
+    name: 'plan_comment_update',
+    description:
+      'Plan mode only: update one comment on the brief after looking at it again. id: the comment; text: the new comment; quote: the passage, copied verbatim from the brief; ' +
+      'suggestion: a rewrite of the quoted passage in the same markdown ("" for none); resolved: true when the brief already answers it.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: { type: 'string' }, text: { type: 'string' }, quote: { type: 'string' }, suggestion: { type: 'string' }, resolved: { type: 'boolean' } },
+      required: ['id']
     }
   },
   {

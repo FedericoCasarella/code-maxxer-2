@@ -157,6 +157,21 @@ export async function resolveComment(commentId: string, resolved: boolean): Prom
   if (r) changed(r.plan_id)
 }
 
+/** The user's own comment on a passage they selected */
+export async function addComment(id: string, quote: string, text: string): Promise<BriefComment[]> {
+  if (!text.trim()) throw new Error('Write the comment first')
+  await pool.query('insert into planner_comments(id, plan_id, author, quote, text) values($1,$2,$3,$4,$5)', ['pc_' + randomUUID().slice(0, 8), id, 'user', quote.trim(), text.trim()])
+  changed(id)
+  return comments(id)
+}
+
+/** Asks the planner to look at one comment again, against the brief as it is now; prompt: the ask in the user's language */
+export async function reanalyzeComment(commentId: string, prompt: string): Promise<void> {
+  const c = (await pool.query('select * from planner_comments where id=$1', [commentId])).rows[0]
+  if (!c) throw new Error('Comment not found')
+  await ask(await get(c.plan_id), `${prompt}\n\n[comment ${c.id}] "${c.quote}": ${c.text}`)
+}
+
 export async function applyComment(commentId: string, text?: string): Promise<Plan> {
   const c = (await pool.query('select * from planner_comments where id=$1', [commentId])).rows[0]
   if (!c) throw new Error('Comment not found')
@@ -191,6 +206,8 @@ export async function plannerProtocol(wsId: string): Promise<string> {
     'and when you can, give a rewrite of that passage as suggestion (it replaces the quote if the user accepts it: same markdown, only that passage). ' +
     'Cover gaps in requirements, edge cases, security, data, roles, and conflicts with what the codebase already does. A few sharp comments beat many small ones. ' +
     'Then call mcp__cm2__plan_review_done with a one-line summary, and reply in one or two lines. ' +
+    'ONE COMMENT AGAIN (when a message asks you to look again at [comment <id>], the user\'s or yours): read the brief as it is now, then update that comment with mcp__cm2__plan_comment_update: ' +
+    'a sharper text, the quote copied verbatim from the brief, a rewrite as suggestion; or resolved: true when the brief already answers it. Reply in one line. ' +
     'Write the brief, the comments and your answers in the language of the user\'s messages; answers short.'
   )
 }
@@ -204,7 +221,7 @@ export const plannerActions = {
     return {
       text:
         `Brief (${p.brief.status}, version ${p.brief.version}):\n\n${p.brief.content || '(empty)'}` +
-        (open.length ? `\n\nOpen comments:\n${open.map((c) => `- [${c.author}] "${c.quote}": ${c.text}`).join('\n')}` : '')
+        (open.length ? `\n\nOpen comments:\n${open.map((c) => `- [comment ${c.id}, by ${c.author}] "${c.quote}": ${c.text}`).join('\n')}` : '')
     }
   },
   async plan_brief_write(wsId: string, a: any) {
@@ -255,6 +272,19 @@ export const plannerActions = {
     ])
     changed(p.id)
     return { text: 'Comment added' }
+  },
+  async plan_comment_update(wsId: string, a: any) {
+    const p = await planOfWorkspace(wsId)
+    if (!p) return { text: 'This chat is not a Plan mode plan', error: true }
+    const c = (await pool.query('select * from planner_comments where id=$1 and plan_id=$2', [String(a.id ?? ''), p.id])).rows[0]
+    if (!c) return { text: 'No such comment on this plan', error: true }
+    const quote = a.quote == null ? c.quote : String(a.quote).trim()
+    if (quote && !p.brief.content.includes(quote)) return { text: 'The quote is not in the brief: copy the passage exactly as it is written', error: true }
+    await pool.query('update planner_comments set quote=$2, text=$3, suggestion=$4, resolved=$5 where id=$1', [
+      c.id, quote, a.text ? String(a.text) : c.text, a.suggestion === undefined ? c.suggestion : a.suggestion === '' ? null : String(a.suggestion), a.resolved === true
+    ])
+    changed(p.id)
+    return { text: a.resolved === true ? 'Comment resolved' : 'Comment updated' }
   },
   async plan_review_done(wsId: string) {
     const p = await planOfWorkspace(wsId)

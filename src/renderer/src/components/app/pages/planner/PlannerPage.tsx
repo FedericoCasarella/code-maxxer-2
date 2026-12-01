@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, CalendarDays, Check, CircleDot, History, ListChecks, MoreHorizontal, Plus, Shapes, Sparkles, Trash2 } from 'lucide-react'
+import { ArrowLeft, CalendarDays, Check, CircleDot, History, ListChecks, MessageSquareText, MoreHorizontal, Plus, RefreshCw, Shapes, Sparkles, Trash2 } from 'lucide-react'
 import type { BriefComment, BriefVersion, Plan } from '@shared/planner'
+
+const trailLabels = () => ({ done: t('Confirmed'), pending: t('Draft'), running: t('In review'), empty: t('No versions yet') })
 import { actions } from '@/lib/store'
 import { t } from '@/lib/i18n'
 import { Badge } from '../../../affect/badge'
 import { Button } from '../../../affect/button'
-import { AlertDialog, Dialog } from '../../../affect/dialog'
+import { AlertDialog } from '../../../affect/dialog'
 import { DropdownMenu } from '../../../affect/dropdown-menu'
 import { EmptyState } from '../../../affect/empty-state'
-import { GradientFloor } from '../../../affect/gradient-floor'
-import { SegmentedControl } from '../../../affect/segmented-control'
+import { AgentTrail, type TrailStep } from '../../../affect/agent-trail'
+import { TextArea } from '../../../affect/text-area'
 import { InlineDiff } from '../../../affect/inline-diff'
 import { ListTable, period } from '../../../affect/list-table'
 import { Tooltip } from '../../../affect/tooltip'
@@ -27,15 +29,10 @@ const STATUS = {
   confirmed: { label: 'Confirmed', tone: 'success' }
 } as const
 
-/** Plan mode's center: the list of plans, or one plan's Project Brief. A glowing floor says this is another mode. */
+/** Plan mode's center: the list of plans, or one plan's Project Brief. */
 export function PlannerPage({ planId, leftCollapsed, onExpandLeft }: { planId: string | null; leftCollapsed: boolean; onExpandLeft: () => void }) {
   return (
     <div className="relative isolate flex min-h-0 flex-1 flex-col">
-      {!planId && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[40%]">
-          <GradientFloor className="cm-floor h-full" />
-        </div>
-      )}
       {planId ? <PlanBrief id={planId} leftCollapsed={leftCollapsed} onExpandLeft={onExpandLeft} /> : <PlanList leftCollapsed={leftCollapsed} onExpandLeft={onExpandLeft} />}
     </div>
   )
@@ -176,8 +173,9 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
   const [plan, setPlan] = useState<Plan | null>(null)
   const [comments, setComments] = useState<BriefComment[]>([])
   const [versions, setVersions] = useState<BriefVersion[]>([])
-  const [shown, setShown] = useState<BriefVersion | null>(null)
-  const [side, setSide] = useState<'comments' | 'versions'>('comments')
+  // The comments show only when asked for; a passage selected to comment on opens them with a draft
+  const [showComments, setShowComments] = useState(false)
+  const [draft, setDraft] = useState<{ quote: string; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const editor = useRef<BriefEditorHandle>(null)
@@ -202,8 +200,21 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
   }, [plan?.workspaceId])
 
   if (!plan) return null
-  const open = comments.filter((c) => !c.resolved && c.author === 'ai')
   const reviewing = plan.brief.status === 'review'
+  const open = comments.filter((c) => !c.resolved && c.author === 'ai')
+  const unresolved = comments.filter((c) => !c.resolved)
+  const addComment = async () => {
+    if (!draft?.text.trim()) return
+    setComments(await window.cm.planner.addComment(id, draft.quote, draft.text))
+    setDraft(null)
+  }
+  // The versions as a trail: the confirmed ones, then the one being written
+  const trail: TrailStep[] = [
+    ...[...versions].reverse().map((v) => ({ id: `v${v.version}`, title: t('Version {n}', { n: v.version }), state: 'done' as const, duration: new Date(v.at).toLocaleDateString() })),
+    ...(plan.brief.status === 'confirmed'
+      ? []
+      : [{ id: 'next', title: t('Version {n}', { n: plan.brief.version + 1 }), ...(reviewing ? { state: 'running' as const, status: t('In review') } : { state: 'pending' as const }) }])
+  ]
   const empty = !plan.brief.content.trim()
   const why = empty ? t('The brief is empty') : reviewing ? t('The review is still running') : open.length ? t('Resolve the reviewer\'s comments first') : null
   // Confirming goes through the reviewer: it closes the version itself when there is nothing to fix
@@ -222,7 +233,7 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
   return (
     <>
       <PageHeader leftCollapsed={leftCollapsed} onExpandLeft={onExpandLeft}>
-        <button onClick={() => actions.openPlanner(null)} aria-label={t('All plans')} className="grid size-6 place-items-center rounded-md text-mute hover:bg-white/[.06] hover:text-ink">
+        <button onClick={() => actions.openPlanner(null)} aria-label={t('All plans')} className="no-drag grid size-6 place-items-center rounded-md text-mute hover:bg-white/[.06] hover:text-ink">
           <ArrowLeft size={14} />
         </button>
         <span className="grid size-6 shrink-0 place-items-center rounded-md border border-line bg-panel text-ink"><FeatureIcon value={plan.emoji} size={13} /></span>
@@ -231,6 +242,9 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
         <span className="shrink-0 text-dim">{t('Project Brief')}</span>
         <Badge tone={STATUS[plan.brief.status].tone}>{t(STATUS[plan.brief.status].label)}</Badge>
         <div className="flex-1" />
+        <Button size="sm" variant={showComments ? 'secondary' : 'ghost'} iconRight={<MessageSquareText size={13} />} onClick={() => setShowComments((v) => !v)}>
+          {open.length ? t('Comments ({n})', { n: open.length }) : t('Comments')}
+        </Button>
         <Tooltip content={why ?? t('The reviewer checks the brief: with nothing to fix it is closed as a new version')}>
           <span>
             <Button size="sm" iconRight={<Check size={13} />} loading={busy || reviewing} disabled={!!why || plan.brief.status === 'confirmed'} onClick={() => void run()}>
@@ -248,59 +262,47 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
             editable={!reviewing}
             placeholder={empty && plan.brief.version === 0 ? t('The planner is writing the first draft: it shows here as soon as it is ready.') : undefined}
             onChange={(md) => void window.cm.planner.saveBrief(id, md).then(setPlan)}
+            onComment={(quote) => {
+              setDraft({ quote, text: '' })
+              setShowComments(true)
+            }}
           />
         </div>
-        {/* Beside the brief: the reviewer's comments, and the versions it went through */}
+        {/* Beside the brief: the versions it went through, or the comments when asked for */}
         <aside className="flex w-[320px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-line px-4 py-4">
-          <SegmentedControl
-            fullWidth
-            size="sm"
-            kind="tabs"
-            value={side}
-            onChange={setSide}
-            options={[
-              { value: 'comments', label: t('Comments'), count: open.length || undefined },
-              { value: 'versions', label: t('Versions'), count: versions.length || undefined }
-            ]}
-          />
-          {side === 'comments' ? (
-            open.length ? (
-              open.map((c) => <CommentCard key={c.id} c={c} onFocus={() => editor.current?.focusQuote(c.quote)} />)
-            ) : (
-              <div className="text-[12.5px] text-dim">{t('No comments to resolve')}</div>
-            )
-          ) : (
-            <div className="flex flex-col gap-1">
-              {plan.brief.status !== 'confirmed' && (
-                <div className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-[12.5px]">
-                  <span className="font-medium text-ink">{t('Version {n}', { n: plan.brief.version + 1 })}</span>
-                  <Badge tone={STATUS[plan.brief.status].tone}>{t(STATUS[plan.brief.status].label)}</Badge>
+          {showComments ? (
+            <>
+              {draft && (
+                <div className="flex flex-col gap-2 rounded-xl border border-line bg-panel p-3">
+                  {draft.quote && <div className="line-clamp-3 border-l-2 border-line-strong pl-2 text-[12px] text-dim">{draft.quote}</div>}
+                  <TextArea
+                    autoFocus
+                    minRows={2}
+                    maxRows={8}
+                    value={draft.text}
+                    onChange={(e) => setDraft({ ...draft, text: e.target.value })}
+                    onSubmitShortcut={() => void addComment()}
+                  />
+                  <div className="flex justify-end gap-2">
+                    <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>{t('Cancel')}</Button>
+                    <Button size="sm" iconRight={<Check size={13} />} disabled={!draft.text.trim()} onClick={() => void addComment()}>{t('Comment')}</Button>
+                  </div>
                 </div>
               )}
-              {versions.map((v) => (
-                <button key={v.version} onClick={() => setShown(v)} className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] hover:bg-white/[.04]">
-                  <span className="font-medium text-ink">{t('Version {n}', { n: v.version })}</span>
-                  <Badge tone="success">{t('Confirmed')}</Badge>
-                  <span className="flex-1" />
-                  <span className="text-dim">{new Date(v.at).toLocaleDateString()}</span>
-                </button>
-              ))}
-            </div>
+              {unresolved.length
+                ? unresolved.map((c) => <CommentCard key={c.id} c={c} onFocus={() => editor.current?.focusQuote(c.quote)} />)
+                : !draft && <div className="text-[12.5px] text-dim">{t('No comments to resolve')}</div>}
+            </>
+          ) : (
+            <AgentTrail title={t('Versions')} steps={trail} labels={trailLabels()} />
           )}
         </aside>
       </div>
-      {shown && (
-        <Dialog open onOpenChange={(o) => !o && setShown(null)} title={t('Brief · version {n}', { n: shown.version })} size="lg">
-          <div className="selectable max-h-[70vh] overflow-y-auto">
-            <BriefEditor content={shown.content} editable={false} onChange={() => {}} />
-          </div>
-        </Dialog>
-      )}
     </>
   )
 }
 
-/** One reviewer comment: the passage, what to fix, and the rewrite as a diff to accept or reject. */
+/** One comment (the reviewer's or the user's): the passage, what to fix, the rewrite as a diff to accept or reject; the planner can look at it again. */
 function CommentCard({ c, onFocus }: { c: BriefComment; onFocus: () => void }) {
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-line bg-panel p-3">
@@ -313,7 +315,15 @@ function CommentCard({ c, onFocus }: { c: BriefComment; onFocus: () => void }) {
       {c.suggestion != null && c.quote ? (
         <InlineDiff label={t('Suggested by the reviewer')} original={c.quote} suggested={c.suggestion} onDone={(text) => void window.cm.planner.applyComment(c.id, text)} />
       ) : null}
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-2">
+        <Button
+          size="sm"
+          variant="ghost"
+          iconRight={<RefreshCw size={13} />}
+          onClick={() => void window.cm.planner.reanalyzeComment(c.id, t('Look again at this comment against the brief as it is now, and update it.'))}
+        >
+          {t('Analyze again')}
+        </Button>
         <Button size="sm" variant="secondary" iconRight={<Check size={13} />} onClick={() => void window.cm.planner.resolveComment(c.id, true)}>
           {t('Resolve')}
         </Button>
