@@ -479,4 +479,8 @@ export default {
   'The review is still running': 'La revisione è ancora in corso',
   'Write the brief…': 'Scrivi il brief…',
   '{n} comments to resolve': '{n} commenti da risolvere',
+  'Write the first draft of the Project Brief, on your own, from what the project already is: the codebase, its docs and the runs done so far.':
+    'Scrivi da solo la prima bozza del Project Brief partendo da quello che il progetto è già: la codebase, la documentazione e le run fatte finora.',
+  'Review the Project Brief as it is now (I have edited it): leave your comments, then close the review.':
+    'Rivedi il Project Brief com\'è adesso (l\'ho modificato): lascia i tuoi commenti, poi chiudi la revisione.',
 }

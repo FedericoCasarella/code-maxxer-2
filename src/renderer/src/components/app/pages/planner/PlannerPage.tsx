@@ -30,9 +30,11 @@ const STATUS = {
 export function PlannerPage({ planId, leftCollapsed, onExpandLeft }: { planId: string | null; leftCollapsed: boolean; onExpandLeft: () => void }) {
   return (
     <div className="relative isolate flex min-h-0 flex-1 flex-col">
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[40%]">
-        <GradientFloor className="cm-floor h-full" />
-      </div>
+      {!planId && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[40%]">
+          <GradientFloor className="cm-floor h-full" />
+        </div>
+      )}
       {planId ? <PlanBrief id={planId} leftCollapsed={leftCollapsed} onExpandLeft={onExpandLeft} /> : <PlanList leftCollapsed={leftCollapsed} onExpandLeft={onExpandLeft} />}
     </div>
   )
@@ -49,7 +51,7 @@ function PlanList({ leftCollapsed, onExpandLeft }: { leftCollapsed: boolean; onE
     setCreating(true)
     setError(null)
     try {
-      actions.openPlanner((await window.cm.planner.create({ projectId })).id)
+      actions.openPlanner((await window.cm.planner.create({ projectId, prompt: t('Write the first draft of the Project Brief, on your own, from what the project already is: the codebase, its docs and the runs done so far.') })).id)
     } catch (e) {
       setError(t(clean(e)))
       setCreating(false)
@@ -206,7 +208,7 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
     setBusy(k)
     setError(null)
     try {
-      setPlan(await (k === 'review' ? window.cm.planner.review(id) : window.cm.planner.confirm(id)))
+      setPlan(await (k === 'review' ? window.cm.planner.review(id, t('Review the Project Brief as it is now (I have edited it): leave your comments, then close the review.')) : window.cm.planner.confirm(id)))
     } catch (e) {
       setError(t(clean(e)))
     } finally {
@@ -250,20 +252,18 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
         </Tooltip>
       </PageHeader>
       {error && <div className="mx-6 mt-3 rounded-lg bg-bad/10 px-3 py-2 text-[12px] text-bad">{error}</div>}
-      <div className="flex min-h-0 flex-1 gap-4 overflow-hidden px-6 py-4">
-        <div className="selectable min-w-0 flex-1 overflow-y-auto">
-          {empty && !reviewing ? (
-            <div className="mb-3 text-[12.5px] text-dim">{t('The planner is writing the first draft: it shows here as soon as it is ready.')}</div>
-          ) : null}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div className="selectable flex min-w-0 flex-1 flex-col overflow-y-auto">
           <BriefEditor
             ref={editor}
             content={plan.brief.content}
             editable={!reviewing}
+            placeholder={empty && plan.brief.version === 0 ? t('The planner is writing the first draft: it shows here as soon as it is ready.') : undefined}
             onChange={(md) => void window.cm.planner.saveBrief(id, md).then(setPlan)}
           />
         </div>
         {comments.length > 0 && (
-          <aside className="flex w-[320px] shrink-0 flex-col gap-3 overflow-y-auto pb-4">
+          <aside className="flex w-[320px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-line px-4 py-4">
             <div className="flex items-center gap-1.5 text-[12px] text-dim">
               <MessageSquareText size={13} />
               {open.length ? t('{n} comments to resolve', { n: open.length }) : t('All comments resolved')}

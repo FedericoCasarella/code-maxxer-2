@@ -13,8 +13,10 @@ export type BriefEditorHandle = {
 }
 
 /** The Project Brief as rich text (editorcn), saved as markdown a moment after each change. */
-export const BriefEditor = forwardRef<BriefEditorHandle, { content: string; editable: boolean; onChange: (markdown: string) => void }>(
-  function BriefEditor({ content, editable, onChange }, ref) {
+export const BriefEditor = forwardRef<BriefEditorHandle, { content: string; editable: boolean; placeholder?: string; onChange: (markdown: string) => void }>(
+  function BriefEditor({ content, editable, placeholder, onChange }, ref) {
+    const hint = useRef(placeholder)
+    hint.current = placeholder
     const save = useRef<ReturnType<typeof setTimeout> | null>(null)
     const last = useRef(content)
     const onChangeRef = useRef(onChange)
@@ -25,7 +27,7 @@ export const BriefEditor = forwardRef<BriefEditorHandle, { content: string; edit
       extensions: [
         StarterKit.configure({ link: false }),
         Link,
-        Placeholder.configure({ placeholder: t('Write the brief…') }),
+        Placeholder.configure({ placeholder: () => hint.current ?? t('Write the brief…') }),
         Markdown.configure({ pasteMarkdown: true })
       ],
       content,
@@ -79,30 +81,7 @@ export const BriefEditor = forwardRef<BriefEditorHandle, { content: string; edit
     )
 
     return (
-      <RichTextEditor editor={editor} editable={editable} labels={labels} className="cm-rte">
-        <RichTextEditor.Toolbar sticky>
-          <RichTextEditor.ControlsGroup>
-            <RichTextEditor.H1 />
-            <RichTextEditor.H2 />
-            <RichTextEditor.H3 />
-          </RichTextEditor.ControlsGroup>
-          <RichTextEditor.ControlsGroup>
-            <RichTextEditor.Bold />
-            <RichTextEditor.Italic />
-            <RichTextEditor.Strikethrough />
-            <RichTextEditor.Code />
-          </RichTextEditor.ControlsGroup>
-          <RichTextEditor.ControlsGroup>
-            <RichTextEditor.BulletList />
-            <RichTextEditor.OrderedList />
-            <RichTextEditor.Blockquote />
-            <RichTextEditor.Link />
-          </RichTextEditor.ControlsGroup>
-          <RichTextEditor.ControlsGroup>
-            <RichTextEditor.Undo />
-            <RichTextEditor.Redo />
-          </RichTextEditor.ControlsGroup>
-        </RichTextEditor.Toolbar>
+      <RichTextEditor editor={editor} editable={editable} labels={labels} variant="subtle" className="cm-rte cm-rte--page">
         <RichTextEditor.Content />
         <RichTextEditor.BubbleMenu editor={editor} />
       </RichTextEditor>

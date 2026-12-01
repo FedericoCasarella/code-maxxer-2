@@ -87,12 +87,12 @@ export async function list(projectId?: string | null): Promise<Plan[]> {
   return r.rows.map(toPlan)
 }
 
-export async function create(d: { projectId: string }): Promise<Plan> {
+export async function create(d: { projectId: string; prompt: string }): Promise<Plan> {
   const id = 'pl_' + randomUUID().slice(0, 8)
   const ws = await plannerChat(d.projectId, 'New plan')
   await pool.query('insert into planner_plans(id, project_id, name, emoji, workspace_id) values($1,$2,$3,$4,$5)', [id, d.projectId, 'New plan', '🗺️', ws.id])
   const plan = await get(id)
-  await ask(plan, 'Write the first draft of the Project Brief, on your own, from what the project already is: the codebase, its docs and the runs done so far.')
+  await ask(plan, d.prompt)
   return plan
 }
 
@@ -131,12 +131,12 @@ export async function comments(id: string): Promise<BriefComment[]> {
 const openAiComments = async (id: string) =>
   Number((await pool.query("select count(*) from planner_comments where plan_id=$1 and author='ai' and not resolved", [id])).rows[0].count)
 
-export async function review(id: string): Promise<Plan> {
+export async function review(id: string, prompt: string): Promise<Plan> {
   const p = await get(id)
   if (!p.brief.content.trim()) throw new Error('The brief is empty')
   await pool.query("update planner_plans set brief_status='review' where id=$1", [id])
   changed(id)
-  await ask(p, 'REVIEW the Project Brief as it is now (I have edited it). Leave your comments, then close the review.')
+  await ask(p, prompt)
   return get(id)
 }
 
@@ -191,7 +191,7 @@ export async function plannerProtocol(wsId: string): Promise<string> {
     'and when you can, give a rewrite of that passage as suggestion (it replaces the quote if the user accepts it: same markdown, only that passage). ' +
     'Cover gaps in requirements, edge cases, security, data, roles, and conflicts with what the codebase already does. A few sharp comments beat many small ones. ' +
     'Then call mcp__cm2__plan_review_done with a one-line summary, and reply in one or two lines. ' +
-    'Answer the user in their language, short.'
+    'Write the brief, the comments and your answers in the language of the user\'s messages; answers short.'
   )
 }
 

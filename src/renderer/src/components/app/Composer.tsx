@@ -484,7 +484,7 @@ export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | 
       )}
       {designer && (
         <div className="cm-float mt-2 flex justify-end px-2">
-          <ModeSelect value="design" />
+          <ModeSelect value={designer.mode ?? 'design'} />
         </div>
       )}
       {ws && !designer && (

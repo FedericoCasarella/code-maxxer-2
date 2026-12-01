@@ -42,15 +42,15 @@ export type BriefComment = {
 
 export type PlannerApi = {
   list(projectId?: string | null): Promise<Plan[]>
-  /** Makes the plan and its planner chat; the planner drafts the brief (and names the plan) from the codebase, the docs and the runs */
-  create(d: { projectId: string }): Promise<Plan>
+  /** prompt: the kickoff, in the user's language (it shows in the planner's chat). Makes the plan and its planner chat; the planner drafts the brief (and names the plan) from the codebase, the docs and the runs */
+  create(d: { projectId: string; prompt: string }): Promise<Plan>
   update(id: string, patch: Partial<Pick<Plan, 'name' | 'emoji'>>): Promise<Plan>
   remove(id: string): Promise<void>
   get(id: string): Promise<Plan>
   /** The user's edits to the brief (back to draft if it was confirmed) */
   saveBrief(id: string, content: string): Promise<Plan>
-  /** Sends the brief to the reviewer agent */
-  review(id: string): Promise<Plan>
+  /** Sends the brief to the reviewer agent; prompt: the request in the user's language */
+  review(id: string, prompt: string): Promise<Plan>
   /** Closes the brief as a new version: refused while the reviewer's comments are open */
   confirm(id: string): Promise<Plan>
   comments(id: string): Promise<BriefComment[]>
