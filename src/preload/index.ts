@@ -161,7 +161,7 @@ const automations = Object.fromEntries(
 ) as unknown as AutomationsApi
 
 const planner = Object.fromEntries(
-  ['list', 'create', 'update', 'remove', 'get', 'saveBrief', 'review', 'confirm', 'comments', 'resolveComment', 'addComment', 'reanalyzeComment', 'applyComment', 'versions'].map((m) => [m, (...a: unknown[]) => ipcRenderer.invoke(`planner:${m}`, ...a)])
+  ['list', 'create', 'update', 'remove', 'get', 'saveBrief', 'review', 'confirm', 'comments', 'resolveComment', 'addComment', 'reanalyzeComment', 'applyComment', 'versions', 'gantt', 'saveNodeDoc', 'approveNode'].map((m) => [m, (...a: unknown[]) => ipcRenderer.invoke(`planner:${m}`, ...a)])
 )
 const designer = Object.fromEntries(
   ['list', 'create', 'update', 'remove', 'board', 'moveStack', 'updateShot', 'timeline', 'develop', 'imageGen', 'saveImageGen', 'higgsfieldConnect', 'higgsfieldDisconnect'].map((m) => [m, (...a: unknown[]) => ipcRenderer.invoke(`designer:${m}`, ...a)])

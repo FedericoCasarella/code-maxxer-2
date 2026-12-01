@@ -170,7 +170,7 @@ async function app(action: string, args: unknown): Promise<string> {
   const r = await res.json()
   return r.text
 }
-const APP_ACTIONS = new Set(['recon', 'security_status', 'security_scan', 'security_update', 'env_info', 'env_exec', 'env_files', 'env_upload', 'automation_list', 'automation_save', 'automation_run', 'automation_pause', 'deploy_start', 'deploy_status', 'deploy_progress', 'project_link', 'terminal_run', 'terminal_read', 'branch_watch', 'db_list', 'db_schema', 'db_query', 'design_board_add', 'design_generate', 'design_link', 'design_artifact', 'design_stack_note', 'plan_brief_read', 'plan_brief_write', 'plan_runs', 'plan_comment', 'plan_comment_update', 'plan_review_done'])
+const APP_ACTIONS = new Set(['recon', 'security_status', 'security_scan', 'security_update', 'env_info', 'env_exec', 'env_files', 'env_upload', 'automation_list', 'automation_save', 'automation_run', 'automation_pause', 'deploy_start', 'deploy_status', 'deploy_progress', 'project_link', 'terminal_run', 'terminal_read', 'branch_watch', 'db_list', 'db_schema', 'db_query', 'design_board_add', 'design_generate', 'design_link', 'design_artifact', 'design_stack_note', 'plan_brief_read', 'plan_brief_write', 'plan_runs', 'plan_comment', 'plan_comment_update', 'plan_review_done', 'plan_gantt_read', 'plan_estimate_data', 'plan_feature_save', 'plan_feature_delete', 'plan_gantt_done'])
 
 async function browser(action: string, args: unknown): Promise<{ text: string; image?: string; error?: boolean }> {
   const url = process.env.CM2_BRIDGE_URL
@@ -670,6 +670,57 @@ const TOOLS = [
       properties: { id: { type: 'string' }, text: { type: 'string' }, quote: { type: 'string' }, suggestion: { type: 'string' }, resolved: { type: 'boolean' } },
       required: ['id']
     }
+  },
+  {
+    name: 'plan_gantt_read',
+    description: 'Plan mode only: the plan\'s Gantt as it is: features with their ids and deps, their four nodes (spec, design, build, test) and parts, estimates and approvals.',
+    inputSchema: { type: 'object', properties: {} }
+  },
+  {
+    name: 'plan_estimate_data',
+    description: 'Plan mode only: how long AI work really took, from the app\'s runs: agent time per project and per branch of this project (a branch is usually one feature). Size the estimates on it.',
+    inputSchema: { type: 'object', properties: {} }
+  },
+  {
+    name: 'plan_feature_save',
+    description:
+      'Plan mode only: add a feature to the Gantt (no id) or update one (id). deps: ids or titles of the features that must finish first. ' +
+      'nodes: the four steps, each { kind: spec | design | build | test, title, estimate_hours, doc (markdown for a person), parts?: [{ title, doc, estimate_hours }] }. ' +
+      'A new feature needs all four; an update may pass only the nodes that change (parts, when passed, replace the node\'s parts). A changed doc goes back to draft.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        title: { type: 'string' },
+        emoji: { type: 'string' },
+        deps: { type: 'array', items: { type: 'string' } },
+        nodes: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              kind: { type: 'string', enum: ['spec', 'design', 'build', 'test'] },
+              title: { type: 'string' },
+              estimate_hours: { type: 'number' },
+              doc: { type: 'string' },
+              parts: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, doc: { type: 'string' }, estimate_hours: { type: 'number' } }, required: ['title'] } }
+            },
+            required: ['kind']
+          }
+        }
+      },
+      required: ['title']
+    }
+  },
+  {
+    name: 'plan_feature_delete',
+    description: 'Plan mode only: remove a feature (and its nodes) from the Gantt.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }
+  },
+  {
+    name: 'plan_gantt_done',
+    description: 'Plan mode only: the Gantt is laid out; the user can review and approve the nodes.',
+    inputSchema: { type: 'object', properties: {} }
   },
   {
     name: 'plan_review_done',

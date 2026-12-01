@@ -40,6 +40,40 @@ export type BriefComment = {
   at: number
 }
 
+/** The four steps every feature goes through, in this order */
+export type NodeKind = 'spec' | 'design' | 'build' | 'test'
+export const NODE_KINDS: NodeKind[] = ['spec', 'design', 'build', 'test']
+/** draft: to read and approve · approved: the next node of the feature is unlocked */
+export type NodeStatus = 'draft' | 'approved'
+
+/** A node of a feature (or a sub-node of one): a markdown doc to review and approve, and how long it should take */
+export type GanttNode = {
+  id: string
+  featureId: string
+  parentId: string | null
+  kind: NodeKind
+  title: string
+  /** Markdown: headings, lists, screenshots */
+  doc: string
+  status: NodeStatus
+  estimateMs: number
+  children: GanttNode[]
+}
+
+/** One feature of the plan: a row of the Gantt, made of its four nodes */
+export type GanttFeature = {
+  id: string
+  title: string
+  emoji: string
+  /** Features that have to finish first (none: it can run in parallel from the start) */
+  deps: string[]
+  nodes: GanttNode[]
+}
+
+/** none: not built yet · building: the planner is laying it out · ready */
+export type GanttStatus = 'none' | 'building' | 'ready'
+export type Gantt = { status: GanttStatus; /** Real start date of the plan */ start: number | null; features: GanttFeature[] }
+
 export type PlannerApi = {
   list(projectId?: string | null): Promise<Plan[]>
   /** prompt: the kickoff, in the user's language (it shows in the planner's chat). Makes the plan and its planner chat; the planner drafts the brief (and names the plan) from the codebase, the docs and the runs */
@@ -49,8 +83,8 @@ export type PlannerApi = {
   get(id: string): Promise<Plan>
   /** The user's edits to the brief (back to draft if it was confirmed) */
   saveBrief(id: string, content: string): Promise<Plan>
-  /** Sends the brief to the reviewer agent; prompt: the request in the user's language */
-  review(id: string, prompt: string): Promise<Plan>
+  /** Sends the brief to the reviewer agent; prompt: the request in the user's language; ganttPrompt: the ask to lay out the Gantt once it is confirmed */
+  review(id: string, prompt: string, ganttPrompt?: string): Promise<Plan>
   /** Closes the brief as a new version: refused while the reviewer's comments are open */
   confirm(id: string): Promise<Plan>
   comments(id: string): Promise<BriefComment[]>
@@ -62,4 +96,9 @@ export type PlannerApi = {
   /** Puts the passage as decided in the diff (default: the reviewer's suggestion) in the brief and resolves the comment */
   applyComment(commentId: string, text?: string): Promise<Plan>
   versions(id: string): Promise<BriefVersion[]>
+  gantt(id: string): Promise<Gantt>
+  /** The user's edits to a node's doc (back to draft) */
+  saveNodeDoc(nodeId: string, doc: string): Promise<void>
+  /** Approving unlocks the feature's next node; refused while the node before it is not approved */
+  approveNode(nodeId: string, approved: boolean): Promise<void>
 }

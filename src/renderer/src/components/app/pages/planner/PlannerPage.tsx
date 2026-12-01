@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { ArrowLeft, CalendarDays, Check, CircleDot, History, FileText, ListChecks, MessageSquareText, TextQuote, MoreHorizontal, Plus, RefreshCw, Shapes, Sparkles, Trash2, X } from 'lucide-react'
-import type { BriefComment, BriefVersion, Plan } from '@shared/planner'
+import type { BriefComment, BriefVersion, Gantt, Plan } from '@shared/planner'
+import { GanttView, type GanttScale } from './GanttView'
+import { SegmentedControl } from '../../../affect/segmented-control'
 
 const trailLabels = () => ({ done: t('Confirmed'), pending: t('Draft'), running: t('In review'), empty: t('No versions yet') })
 import { actions } from '@/lib/store'
@@ -227,6 +229,10 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
   }, [pulse])
   const [busy, setBusy] = useState(false)
   const [ask, setAsk] = useState(false)
+  // Step 2: the Gantt, once the brief is confirmed
+  const [gantt, setGantt] = useState<Gantt | null>(null)
+  const [tab, setTab] = useState<'brief' | 'gantt' | null>(null)
+  const [scale, setScale] = useState<GanttScale>('days')
   const [error, setError] = useState<string | null>(null)
   const editor = useRef<BriefEditorHandle>(null)
 
@@ -236,6 +242,7 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
       void window.cm.planner.get(id).then((p) => live && setPlan(p), () => live && actions.openPlanner(null))
       void window.cm.planner.comments(id).then((c) => live && setComments(c))
       void window.cm.planner.versions(id).then((v) => live && setVersions(v))
+      void window.cm.planner.gantt(id).then((g) => live && setGantt(g))
     }
     load()
     const off = window.cm.onEvent((e) => e.type === 'planner' && e.planId === id && load())
@@ -244,12 +251,19 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
       off()
     }
   }, [id])
+  // Opens on the Gantt once there is one; goes there by itself when the planner starts laying it out
+  const ganttStatus = gantt?.status
+  useEffect(() => {
+    if (!ganttStatus) return
+    setTab((t0) => (t0 === null ? (ganttStatus === 'none' ? 'brief' : 'gantt') : ganttStatus === 'building' ? 'gantt' : t0))
+  }, [ganttStatus])
   // The planner's chat, on the right
   useEffect(() => {
     if (plan?.workspaceId) void actions.selectWorkspace(plan.workspaceId, true)
   }, [plan?.workspaceId])
 
   if (!plan) return null
+  const view = tab ?? 'brief'
   const reviewing = plan.brief.status === 'review'
   const open = comments.filter((c) => !c.resolved && c.author === 'ai')
   // In the order of the passages they are on: the whole brief first, passages gone from it last
@@ -286,7 +300,13 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
     setBusy(true)
     setError(null)
     try {
-      setPlan(await window.cm.planner.review(id, t('Review the Project Brief as it is now (I have edited it): leave your comments, then close the review.')))
+      setPlan(
+        await window.cm.planner.review(
+          id,
+          t('Review the Project Brief as it is now (I have edited it): leave your comments, then close the review.'),
+          t('The brief is confirmed: lay out the plan\'s Gantt now.')
+        )
+      )
     } catch (e) {
       setError(t(clean(e)))
     } finally {
@@ -302,10 +322,36 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
         </button>
         <span className="grid size-6 shrink-0 place-items-center rounded-md border border-line bg-panel text-ink"><FeatureIcon value={plan.emoji} size={13} /></span>
         <Marquee className="min-w-0 font-medium text-ink" delay={300}>{t(plan.name)}</Marquee>
-        <span className="text-mute">·</span>
-        <span className="shrink-0 text-dim">{t('Project Brief')}</span>
-        <Badge tone={STATUS[plan.brief.status].tone}>{t(STATUS[plan.brief.status].label)}</Badge>
+        <div className="no-drag shrink-0">
+          <SegmentedControl
+            size="sm"
+            kind="tabs"
+            value={view}
+            onChange={setTab}
+            options={[
+              { value: 'brief', label: t('Project Brief') },
+              { value: 'gantt', label: t('Gantt'), disabled: !gantt || gantt.status === 'none' }
+            ]}
+          />
+        </div>
+        {view === 'brief' && <Badge tone={STATUS[plan.brief.status].tone}>{t(STATUS[plan.brief.status].label)}</Badge>}
         <div className="flex-1" />
+        {view === 'gantt' ? (
+          <div className="no-drag shrink-0">
+            <SegmentedControl
+              size="sm"
+              value={scale}
+              onChange={setScale}
+              aria-label={t('Time scale')}
+              options={[
+                { value: 'hours', label: t('Hours') },
+                { value: 'days', label: t('Days') },
+                { value: 'weeks', label: t('Weeks') },
+                { value: 'months', label: t('Months') }
+              ]}
+            />
+          </div>
+        ) : (
         <div className="no-drag flex shrink-0 items-center gap-2">
           <Button size="sm" variant={showComments ? 'secondary' : 'ghost'} iconRight={<MessageSquareText size={13} />} onClick={() => setShowComments((v) => !v)}>
             {open.length ? t('Comments ({n})', { n: open.length }) : t('Comments')}
@@ -318,6 +364,7 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
             </span>
           </Tooltip>
         </div>
+        )}
       </PageHeader>
       {ask && (
         <AlertDialog
@@ -332,6 +379,10 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
           }}
         />
       )}
+      {view === 'gantt' && gantt ? (
+        <GanttView planId={id} gantt={gantt} scale={scale} />
+      ) : (
+      <>
       {error && <div className="mx-6 mt-3 rounded-lg bg-bad/10 px-3 py-2 text-[12px] text-bad">{error}</div>}
       <ResizablePanelGroup direction="horizontal" className="min-h-0 flex-1">
         <ResizablePanel id="brief-text" defaultSize={72} minSize={40} className="flex">
@@ -407,6 +458,8 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
         </aside>
         </ResizablePanel>
       </ResizablePanelGroup>
+      </>
+      )}
     </>
   )
 }

@@ -47,6 +47,10 @@ export type PlanVsActualProps = {
   formatCost?: (amount: number) => string;
   title?: string;
   className?: string;
+  /** code-maxxer: a step was clicked (or Enter / Space on it) */
+  onSelect?: (id: string) => void;
+  /** code-maxxer: the step shown as picked */
+  selected?: string | null;
 };
 
 type Status = "waiting" | "running" | "done";
@@ -203,10 +207,12 @@ type RowProps = {
   formatTime: (ms: number) => string;
   formatCost: (amount: number) => string;
   setFocus: (fn: (f: string | null) => string | null) => void;
+  onSelect?: (id: string) => void;
+  selected: boolean;
 };
 
 /** One row: the step on the left, its bars on the right – re-rendered only when its own values change */
-const Row = memo(function Row({ p, now, wait, range, track, focused, lit, formatTime, formatCost, setFocus }: RowProps) {
+const Row = memo(function Row({ p, now, wait, range, track, focused, lit, formatTime, formatCost, setFocus, onSelect, selected }: RowProps) {
   const { step, status } = p;
   const planned = step.plan;
   const took = status === "done" ? p.ae - p.as : status === "running" ? now - p.as : 0;
@@ -237,6 +243,10 @@ const Row = memo(function Row({ p, now, wait, range, track, focused, lit, format
       data-status={status}
       data-lit={lit ? "" : undefined}
       data-focus={focused ? "" : undefined}
+      data-selected={selected ? "" : undefined}
+      data-clickable={onSelect ? "" : undefined}
+      onClick={onSelect ? () => onSelect(id) : undefined}
+      onKeyDown={onSelect ? (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onSelect(id)) : undefined}
       onPointerEnter={() => setFocus(() => id)}
       onPointerLeave={() => setFocus((f) => (f === id ? null : f))}
       onFocus={() => setFocus(() => id)}
@@ -300,7 +310,7 @@ function sameRow(a: RowProps, b: RowProps) {
   );
 }
 
-export function PlanVsActual({ steps: given, now: givenNow, task, formatTime = clock, formatCost = dollars, title = "Plan vs actual", className }: PlanVsActualProps) {
+export function PlanVsActual({ steps: given, now: givenNow, task, formatTime = clock, formatCost = dollars, title = "Plan vs actual", className, onSelect, selected }: PlanVsActualProps) {
   const label = useId();
   const [focus, setFocus] = useState<string | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -450,6 +460,8 @@ export function PlanVsActual({ steps: given, now: givenNow, task, formatTime = c
             formatTime={formatTime}
             formatCost={formatCost}
             setFocus={setFocus}
+            onSelect={onSelect}
+            selected={selected === p.step.id}
           />
         ))}
 
@@ -622,6 +634,8 @@ const css = /* css */ `
 .ui-pvac__axis { display: flex; align-items: center; height: var(--ui-pvac-axis); padding-left: var(--ui-pvac-pad); border-bottom: 0.5px solid var(--ui-pvac-line); font-size: 10px; font-weight: 500; line-height: 16px; letter-spacing: 0.5px; text-transform: uppercase; color: var(--ui-pvac-muted); }
 
 /* ----- One row: the step on the left, its bars on the right ----- */
+.ui-pvac__row[data-clickable] { cursor: pointer; }
+.ui-pvac__row[data-selected] { background: var(--ui-pvac-hover); }
 .ui-pvac__row {
   position: relative;
   display: grid;
