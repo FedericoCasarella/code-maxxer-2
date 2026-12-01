@@ -404,7 +404,9 @@ body {
 .cm-rte .rte-content { font-size: 14.5px; color: var(--color-ink); }
 /* The brief as a page: no frame, no background, the text fills the center */
 .cm-rte--page.rte-root { border: 0; border-radius: 0; background: transparent; }
-.cm-rte--page .rte-toolbar { border-radius: 0; }
+.cm-rte--page .rte-toolbar { border-radius: 0; justify-content: flex-start; }
+/* The brief's own actions, at the right end of the toolbar */
+.cm-rte__actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 /* A comment just picked from its passage: the background pulses for 2s */
 @keyframes cm-comment-flash { 0%, 50%, 100% { background-color: var(--color-panel); } 25%, 75% { background-color: color-mix(in srgb, var(--aui-warning, #f5a524) 22%, var(--color-panel)); } }
 .cm-comment-flash { animation: cm-comment-flash 2s ease-in-out; }

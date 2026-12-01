@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Pencil, ChevronDown, FileText, GitBranch, History, Image as ImageIcon, MessageSquare, Rocket } from 'lucide-react'
+import { ArrowLeft, MoreHorizontal, Pencil, ChevronDown, FileText, GitBranch, History, Image as ImageIcon, MessageSquare, Rocket } from 'lucide-react'
 import type { DesignBoard, DesignEvent, DesignFeature, DesignStatus, ImageGenState, ImageProvider } from '@shared/designer'
 import { actions, useStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
@@ -116,9 +116,17 @@ export function DesignFeaturePage({ id }: { id: string }) {
           )}
         />
         <div className="flex-1" />
-        <Button className="no-drag" size="sm" variant="secondary" iconRight={<Pencil size={13} />} onClick={() => setEditing(true)}>
-          {t('Edit')}
-        </Button>
+        {/* The feature's actions, in one menu */}
+        <DropdownMenu
+          align="end"
+          width={180}
+          items={[{ label: t('Edit'), icon: <Pencil size={14} />, onSelect: () => setEditing(true) }]}
+          trigger={({ triggerProps }) => (
+            <button {...triggerProps} aria-label={t('Feature actions')} className="no-drag grid size-7 place-items-center rounded-md text-mute hover:bg-white/[.06] hover:text-ink aria-expanded:bg-white/[.06]">
+              <MoreHorizontal size={15} />
+            </button>
+          )}
+        />
       </header>
       {/* The board and the designer's sidebar, resizable like the app's panes (the sidebar wide enough for the prompt) */}
       <ResizablePanelGroup direction="horizontal" className="min-h-0 flex-1" onLayout={(sz) => saveSplit(sz[1])}>

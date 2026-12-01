@@ -525,4 +525,5 @@ export default {
   'Approve the step before it first': 'Prima approva il passo precedente',
   'Approve its parts first': 'Prima approva le sue parti',
   'The brief is confirmed: lay out the plan\'s Gantt now.': 'Il brief è confermato: stendi ora il Gantt del piano.',
+  'Delete plan': 'Elimina piano',
 }

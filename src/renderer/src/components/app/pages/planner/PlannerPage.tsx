@@ -229,6 +229,7 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
   }, [pulse])
   const [busy, setBusy] = useState(false)
   const [ask, setAsk] = useState(false)
+  const [removing, setRemoving] = useState(false)
   // Step 2: the Gantt, once the brief is confirmed
   const [gantt, setGantt] = useState<Gantt | null>(null)
   const [tab, setTab] = useState<'brief' | 'gantt' | null>(null)
@@ -322,50 +323,63 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
         </button>
         <span className="grid size-6 shrink-0 place-items-center rounded-md border border-line bg-panel text-ink"><FeatureIcon value={plan.emoji} size={13} /></span>
         <Marquee className="min-w-0 font-medium text-ink" delay={300}>{t(plan.name)}</Marquee>
-        <div className="no-drag shrink-0">
+        <Badge tone={STATUS[plan.brief.status].tone}>{t(STATUS[plan.brief.status].label)}</Badge>
+        <div className="flex-1" />
+        {/* The plan's actions, in one menu */}
+        <DropdownMenu
+          align="end"
+          width={200}
+          items={[{ label: t('Delete plan'), icon: <Trash2 size={14} />, danger: true, onSelect: () => setRemoving(true) }]}
+          trigger={({ triggerProps }) => (
+            <button {...triggerProps} aria-label={t('Plan actions')} className="no-drag grid size-7 place-items-center rounded-md text-mute hover:bg-white/[.06] hover:text-ink aria-expanded:bg-white/[.06]">
+              <MoreHorizontal size={15} />
+            </button>
+          )}
+        />
+      </PageHeader>
+      {/* The plan's steps, on their own line; the Gantt's time scale beside them */}
+      <div className="flex h-11 shrink-0 items-center gap-3 border-b border-line px-4">
+        <SegmentedControl
+          size="sm"
+          variant="underline"
+          kind="tabs"
+          value={view}
+          onChange={setTab}
+          options={[
+            { value: 'brief', label: t('Project Brief') },
+            { value: 'gantt', label: t('Gantt'), disabled: !gantt || gantt.status === 'none' }
+          ]}
+        />
+        <div className="flex-1" />
+        {view === 'gantt' && (
           <SegmentedControl
             size="sm"
-            kind="tabs"
-            value={view}
-            onChange={setTab}
+            value={scale}
+            onChange={setScale}
+            aria-label={t('Time scale')}
             options={[
-              { value: 'brief', label: t('Project Brief') },
-              { value: 'gantt', label: t('Gantt'), disabled: !gantt || gantt.status === 'none' }
+              { value: 'hours', label: t('Hours') },
+              { value: 'days', label: t('Days') },
+              { value: 'weeks', label: t('Weeks') },
+              { value: 'months', label: t('Months') }
             ]}
           />
-        </div>
-        {view === 'brief' && <Badge tone={STATUS[plan.brief.status].tone}>{t(STATUS[plan.brief.status].label)}</Badge>}
-        <div className="flex-1" />
-        {view === 'gantt' ? (
-          <div className="no-drag shrink-0">
-            <SegmentedControl
-              size="sm"
-              value={scale}
-              onChange={setScale}
-              aria-label={t('Time scale')}
-              options={[
-                { value: 'hours', label: t('Hours') },
-                { value: 'days', label: t('Days') },
-                { value: 'weeks', label: t('Weeks') },
-                { value: 'months', label: t('Months') }
-              ]}
-            />
-          </div>
-        ) : (
-        <div className="no-drag flex shrink-0 items-center gap-2">
-          <Button size="sm" variant={showComments ? 'secondary' : 'ghost'} iconRight={<MessageSquareText size={13} />} onClick={() => setShowComments((v) => !v)}>
-            {open.length ? t('Comments ({n})', { n: open.length }) : t('Comments')}
-          </Button>
-          <Tooltip content={why ?? t('Send the brief to the reviewer')}>
-            <span>
-              <Button size="sm" iconRight={<Check size={13} />} loading={busy || reviewing} disabled={!!why || plan.brief.status === 'confirmed'} onClick={() => setAsk(true)}>
-                {reviewing ? t('In review') : t('Review brief')}
-              </Button>
-            </span>
-          </Tooltip>
-        </div>
         )}
-      </PageHeader>
+      </div>
+      {removing && (
+        <AlertDialog
+          open
+          onOpenChange={(o) => !o && setRemoving(false)}
+          title={t('Delete "{name}"?', { name: t(plan.name) })}
+          description={t('The brief, its versions and the planner chat are deleted.')}
+          confirmLabel={t('Delete')}
+          danger
+          onConfirm={async () => {
+            await window.cm.planner.remove(id)
+            actions.openPlanner(null)
+          }}
+        />
+      )}
       {ask && (
         <AlertDialog
           open
@@ -390,13 +404,27 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
           <BriefEditor
             ref={editor}
             content={plan.brief.content}
-            editable={!reviewing}
+            editable
             placeholder={empty && plan.brief.version === 0 ? t('The planner is writing the first draft: it shows here as soon as it is ready.') : undefined}
             onChange={(md) => void window.cm.planner.saveBrief(id, md).then(setPlan)}
             onComment={(quote) => {
               setDraft({ quote, text: '' })
               setShowComments(true)
             }}
+            actions={
+              <>
+                <Button size="sm" variant={showComments ? 'secondary' : 'ghost'} iconRight={<MessageSquareText size={13} />} onClick={() => setShowComments((v) => !v)}>
+                  {open.length ? t('Comments ({n})', { n: open.length }) : t('Comments')}
+                </Button>
+                <Tooltip content={why ?? t('Send the brief to the reviewer')}>
+                  <span>
+                    <Button size="sm" iconRight={<Check size={13} />} loading={busy || reviewing} disabled={!!why || plan.brief.status === 'confirmed'} onClick={() => setAsk(true)}>
+                      {reviewing ? t('In review') : t('Review brief')}
+                    </Button>
+                  </span>
+                </Tooltip>
+              </>
+            }
             anchors={unresolved.filter((c) => c.quote).map((c) => ({ id: c.id, quote: c.quote }))}
             onAnchor={(cid) => {
               setShowComments(true)

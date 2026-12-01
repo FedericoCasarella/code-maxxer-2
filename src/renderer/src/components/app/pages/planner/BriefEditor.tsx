@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, type ReactNode } from 'react'
 import { useEditor } from '@tiptap/react'
 import { Extension } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
@@ -72,8 +72,10 @@ export const BriefEditor = forwardRef<BriefEditorHandle, {
     anchors?: BriefAnchor[]
     /** A highlighted passage was clicked: its comment */
     onAnchor?: (commentId: string) => void
+    /** Buttons at the right end of the toolbar */
+    actions?: ReactNode
   }>(
-  function BriefEditor({ content, editable, placeholder, onChange, onComment, anchors, onAnchor }, ref) {
+  function BriefEditor({ content, editable, placeholder, onChange, onComment, anchors, onAnchor, actions }, ref) {
     const anchorsRef = useRef<BriefAnchor[]>(anchors ?? [])
     anchorsRef.current = anchors ?? []
     const onAnchorRef = useRef(onAnchor)
@@ -189,6 +191,7 @@ export const BriefEditor = forwardRef<BriefEditorHandle, {
             <RichTextEditor.Undo />
             <RichTextEditor.Redo />
           </RichTextEditor.ControlsGroup>
+          {actions && <div className="cm-rte__actions">{actions}</div>}
         </RichTextEditor.Toolbar>
         <RichTextEditor.Content />
         <RichTextEditor.BubbleMenu editor={editor}>
