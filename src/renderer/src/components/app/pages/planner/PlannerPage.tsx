@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { ArrowLeft, CalendarDays, FileCheck, GanttChart, LoaderCircle, Check, CircleDot, History, FileText, ListChecks, MessageSquareText, TextQuote, MoreHorizontal, Plus, RefreshCw, Shapes, Sparkles, Trash2, X } from 'lucide-react'
+import { ArrowLeft, CalendarDays, ChevronDown, RotateCcw, FileCheck, GanttChart, LoaderCircle, Check, CircleDot, History, FileText, ListChecks, MessageSquareText, TextQuote, MoreHorizontal, Plus, RefreshCw, Shapes, Sparkles, Trash2, X } from 'lucide-react'
 import type { BriefComment, BriefVersion, Gantt, Plan } from '@shared/planner'
 import { GanttView, type GanttScale } from './GanttView'
 import { SegmentedControl } from '../../../affect/segmented-control'
@@ -271,6 +271,7 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
   // In the order of the passages they are on: the whole brief first, passages gone from it last
   const where = (c: BriefComment) => (c.quote ? quoteAt(plan.brief.content, c.quote) : -1)
   const unresolved = comments.filter((c) => !c.resolved).sort((a, b) => where(a) - where(b))
+  const resolved = comments.filter((c) => c.resolved).sort((a, b) => where(a) - where(b))
   const addComment = async () => {
     if (!draft?.text.trim()) return
     setComments(await window.cm.planner.addComment(id, draft.quote, draft.text))
@@ -488,8 +489,15 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
                     />
                   ))
                 : !draft && <div className="text-[12.5px] text-dim">{t('No comments to resolve')}</div>}
+              {/* The ones already closed: folded, always there, saying what was decided */}
+              {resolved.length > 0 && (
+                <div className="mt-2 flex flex-col gap-2">
+                  <div className="text-[12px] text-dim">{t('Resolved ({n})', { n: resolved.length })}</div>
+                  {resolved.map((c) => <ResolvedCard key={c.id} c={c} />)}
+                </div>
+              )}
               {/* Room under the last comment, so any of them can scroll to the top of the column */}
-              {unresolved.length > 0 && <div aria-hidden className="h-[60vh] shrink-0" />}
+              {comments.length > 0 && <div aria-hidden className="h-[60vh] shrink-0" />}
             </>
           ) : (
             <AgentTrail title={t('Versions')} steps={trail} labels={trailLabels()} />
@@ -500,6 +508,44 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
       </>
       )}
     </>
+  )
+}
+
+const OUTCOME = {
+  accepted: { label: 'Suggestion accepted', icon: <Check size={13} className="shrink-0 text-ok" /> },
+  edited: { label: 'Accepted with changes', icon: <Check size={13} className="shrink-0 text-ok" /> },
+  rejected: { label: 'Suggestion rejected', icon: <X size={13} className="shrink-0 text-mute" /> },
+  resolved: { label: 'Resolved', icon: <Check size={13} className="shrink-0 text-dim" /> }
+} as const
+
+/** A closed comment: one line with what was decided; opens to read it again or reopen it */
+function ResolvedCard({ c }: { c: BriefComment }) {
+  const [open, setOpen] = useState(false)
+  const o = OUTCOME[c.outcome ?? 'resolved']
+  return (
+    <Card className="shrink-0">
+      <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12px]">
+        {o.icon}
+        <span className="shrink-0 text-dim">{t(o.label)}</span>
+        <Marquee className="min-w-0 flex-1 text-ink" delay={300}>{c.text.split('\n')[0].replace(/[*_`#>]/g, '')}</Marquee>
+        <ChevronDown size={13} className={`shrink-0 text-mute transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <>
+          <CardContent className="flex flex-col gap-2 pt-0">
+            {c.quote && <div className="line-clamp-3 border-l-2 border-line-strong pl-2 text-[12px] text-dim">{c.quote}</div>}
+            <div className="selectable prose-chat text-[13px] leading-relaxed text-ink">
+              <Markdown remarkPlugins={[remarkGfm]}>{c.text}</Markdown>
+            </div>
+          </CardContent>
+          <CardFooter className="flex justify-end">
+            <Button size="sm" variant="ghost" iconRight={<RotateCcw size={13} />} onClick={() => void window.cm.planner.resolveComment(c.id, false)}>
+              {t('Reopen')}
+            </Button>
+          </CardFooter>
+        </>
+      )}
+    </Card>
   )
 }
 

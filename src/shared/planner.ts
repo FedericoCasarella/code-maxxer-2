@@ -37,6 +37,8 @@ export type BriefComment = {
   /** The reviewer's rewrite of the quoted passage, shown as a diff to accept or reject */
   suggestion: string | null
   resolved: boolean
+  /** How it was closed: the suggestion accepted, rejected, accepted with changes, or resolved without one */
+  outcome: 'accepted' | 'rejected' | 'edited' | 'resolved' | null
   at: number
 }
 

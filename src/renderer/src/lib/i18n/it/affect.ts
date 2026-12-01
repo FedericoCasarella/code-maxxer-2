@@ -526,4 +526,8 @@ export default {
   'Approve its parts first': 'Prima approva le sue parti',
   'The brief is confirmed: lay out the plan\'s Gantt now.': 'Il brief è confermato: stendi ora il Gantt del piano.',
   'Delete plan': 'Elimina piano',
+  'Resolved ({n})': 'Risolti ({n})',
+  'Suggestion accepted': 'Proposta accettata',
+  'Accepted with changes': 'Accettata con modifiche',
+  'Suggestion rejected': 'Proposta rifiutata',
 }

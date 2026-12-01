@@ -28,6 +28,7 @@ create table if not exists planner_comments (
   author text not null default 'ai', quote text not null default '', text text not null, suggestion text,
   resolved boolean not null default false, created_at timestamptz not null default now()
 );
+alter table planner_comments add column if not exists outcome text;
 alter table planner_plans add column if not exists gantt_status text not null default 'none';
 alter table planner_plans add column if not exists gantt_start timestamptz;
 create table if not exists planner_features (
@@ -53,7 +54,7 @@ const toPlan = (r: any): Plan => ({
   brief: { content: r.brief, status: r.brief_status, version: r.brief_version, updatedAt: ms(r.brief_updated_at) }
 })
 const toComment = (r: any): BriefComment => ({
-  id: r.id, author: r.author, quote: r.quote, text: r.text, suggestion: r.suggestion ?? null, resolved: r.resolved, at: ms(r.created_at)
+  id: r.id, author: r.author, quote: r.quote, text: r.text, suggestion: r.suggestion ?? null, resolved: r.resolved, outcome: r.outcome ?? null, at: ms(r.created_at)
 })
 
 export async function get(id: string): Promise<Plan> {
@@ -176,7 +177,7 @@ export async function confirm(id: string): Promise<Plan> {
 }
 
 export async function resolveComment(commentId: string, resolved: boolean): Promise<void> {
-  const r = (await pool.query('update planner_comments set resolved=$2 where id=$1 returning plan_id', [commentId, resolved])).rows[0]
+  const r = (await pool.query("update planner_comments set resolved=$2, outcome=case when $2 then coalesce(outcome, 'resolved') else null end where id=$1 returning plan_id", [commentId, resolved])).rows[0]
   if (r) changed(r.plan_id)
 }
 
@@ -201,6 +202,9 @@ export async function applyComment(commentId: string, text?: string): Promise<Pl
   const p = await get(c.plan_id)
   const next = typeof text === 'string' ? text : c.suggestion
   if (next != null && c.quote && p.brief.content.includes(c.quote)) await saveBrief(p.id, p.brief.content.replace(c.quote, () => next))
+  // What was decided, so a resolved comment still says it
+  const outcome = next == null || next === c.quote ? 'rejected' : next === c.suggestion ? 'accepted' : 'edited'
+  await pool.query('update planner_comments set outcome=$2 where id=$1', [commentId, outcome])
   await resolveComment(commentId, true)
   return get(p.id)
 }
