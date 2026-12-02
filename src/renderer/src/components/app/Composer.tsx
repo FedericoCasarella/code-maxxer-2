@@ -1,3 +1,4 @@
+import { PLAN_MODE } from '@shared/features'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Marquee } from './Marquee'
 import { autoformat, backspaceInList, enterInList, indentInList, toMarkdown } from '@/lib/listEditing'
@@ -582,7 +583,8 @@ export function ModeSelect({ value }: { value: 'plan' | 'design' | 'work' }) {
       aria-label={t('Mode')}
       options={[
         // Mode names, the same in every language
-        { value: 'plan', label: 'Plan', icon: <ListChecks size={13} /> },
+        // Plan mode stays out until it is released (PLAN_MODE)
+        ...(PLAN_MODE ? [{ value: 'plan' as const, label: 'Plan', icon: <ListChecks size={13} /> }] : []),
         { value: 'design', label: 'Design', icon: <Palette size={13} /> },
         { value: 'work', label: 'Work', icon: <Code size={13} /> }
       ]}
