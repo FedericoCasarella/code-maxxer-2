@@ -1,3 +1,4 @@
+import { PLAN_MODE } from '@shared/features'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ErrorBoundary } from './components/app/ErrorBoundary'
 import { DbDown, useDbOk } from './components/app/DbDown'
@@ -211,7 +212,7 @@ export function App() {
               <SecurityPage leftCollapsed={left.collapsed} onExpandLeft={() => left.setCollapsed(false)} />
             ) : view === 'automations' ? (
               <AutomationsPage leftCollapsed={left.collapsed} onExpandLeft={() => left.setCollapsed(false)} />
-            ) : view === 'planner' ? (
+            ) : view === 'planner' && PLAN_MODE ? (
               <PlannerPage planId={planId} leftCollapsed={left.collapsed} onExpandLeft={() => left.setCollapsed(false)} />
             ) : view === 'designer' ? (
               <DesignerPage leftCollapsed={left.collapsed} onExpandLeft={() => left.setCollapsed(false)} />
