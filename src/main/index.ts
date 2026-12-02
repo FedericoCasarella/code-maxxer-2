@@ -507,10 +507,20 @@ function handlers() {
   registerAppAction('terminal_read', async (ws, a) => ({
     text: terminal.readTerminal(ws, String(a.tab ?? terminal.MAIN_TAB), Number(a.lines) || 80) ?? `Terminal tab "${a.tab ?? terminal.MAIN_TAB}" is not open. Open tabs: ${terminal.terminalTabs(ws).join(', ') || 'none'}.`
   }))
-  ipcMain.handle('projects:remove', async (_e, id: string, mode: 'forget' | 'delete') => {
+  ipcMain.handle('projects:remove', async (_e, id: string, mode: 'forget' | 'delete' | 'delete-remote') => {
     const p = await db.project(id)
     if (!p) return
-    if (mode === 'delete') {
+    // The repository on GitHub too, first: if GitHub refuses, nothing here is deleted
+    if (mode === 'delete-remote') {
+      const r = await remoteInfo(p.path)
+      if (!r || !/github\.com$/i.test(r.host)) throw new Error('This project has no repository on GitHub')
+      const out = await run(bin('gh'), ['repo', 'delete', `${r.owner}/${r.name}`, '--yes'], { env: shellEnv(), timeoutMs: 60_000 })
+      if (out.code !== 0) {
+        const msg = (out.stderr || out.stdout).trim()
+        throw new Error(/delete_repo/.test(msg) ? 'GitHub needs the delete_repo permission: run gh auth refresh -h github.com -s delete_repo, then try again' : msg.split('\n').slice(-2).join(' ') || 'GitHub did not delete the repository')
+      }
+    }
+    if (mode === 'delete' || mode === 'delete-remote') {
       // Only what code-maxxer created: its worktrees and cm/ branches. The repository itself is never touched.
       for (const w of (await db.workspaces()).filter((x) => x.projectId === id && x.worktreePath !== p.path)) {
         orch.stop(w.id)

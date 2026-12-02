@@ -551,7 +551,7 @@ export type Api = {
   saveSpace(s: Space): Promise<void>
   deleteSpace(id: string): Promise<void>
   updateProject(id: string, patch: { name?: string; folderId?: string | null; sort?: number; color?: string; avatarUrl?: string | null }): Promise<Project | null>
-  removeProject(id: string, mode: 'forget' | 'delete'): Promise<void>
+  removeProject(id: string, mode: 'forget' | 'delete' | 'delete-remote'): Promise<void>
   revealPath(path: string): Promise<void>
   listFolders(): Promise<ProjectFolder[]>
   saveFolder(f: ProjectFolder): Promise<void>

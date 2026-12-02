@@ -582,7 +582,7 @@ export const actions = {
     set({ projects: state.projects.map((p) => (p.id === id ? { ...p, name } : p)) })
     await window.cm.updateProject(id, { name })
   },
-  async removeProject(id: string, mode: 'forget' | 'delete') {
+  async removeProject(id: string, mode: 'forget' | 'delete' | 'delete-remote') {
     await window.cm.removeProject(id, mode)
     if (state.selectedProject === id) set({ selectedProject: null })
     await actions.reloadProjects()

@@ -64,7 +64,7 @@ export function Sidebar({ onCollapse }: { onCollapse: () => void }) {
   const [creating, setCreating] = useState(false)
   const [newWsFor, setNewWsFor] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<string | null>(null)
-  const [confirm, setConfirm] = useState<{ project: Project; mode: 'forget' | 'delete' } | null>(null)
+  const [confirm, setConfirm] = useState<{ project: Project; mode: 'forget' | 'delete' | 'delete-remote' } | null>(null)
   const search = useRef<HTMLInputElement>(null)
   const [openIssues, setOpenIssues] = useState(0)
   const guide = useSetupGuide()
@@ -459,7 +459,7 @@ function ProjectRow({
   p, index, list, folders, onNewWorkspace, onRemove
 }: {
   p: Project; index: number; list: Workspace[]; folders: ProjectFolder[]
-  onNewWorkspace: () => void; onRemove: (mode: 'forget' | 'delete') => void
+  onNewWorkspace: () => void; onRemove: (mode: 'forget' | 'delete' | 'delete-remote') => void
 }) {
   const selectedProject = useStore((s) => s.selectedProject)
   const selectedWs = useStore((s) => s.selectedWs)
@@ -598,7 +598,9 @@ function ProjectRow({
               { label: t('Reveal in Finder'), icon: <FolderSearch size={14} />, onSelect: () => void window.cm.revealPath(p.path) },
               { label: t('Settings'), icon: <Settings size={14} />, divider: true, onSelect: () => actions.openSettings(`project:${p.id}`) },
               { label: t('Remove from workspace'), icon: <Unlink size={14} />, divider: true, onSelect: () => onRemove('forget') },
-              { label: t('Delete project'), icon: <Trash2 size={14} />, danger: true, onSelect: () => onRemove('delete') }
+              { label: t('Delete project'), icon: <Trash2 size={14} />, danger: true, onSelect: () => onRemove('delete') },
+              // Only for a project with a repository online
+              ...(p.owner ? [{ label: t('Delete project and GitHub repository'), icon: <Trash2 size={14} />, danger: true, onSelect: () => onRemove('delete-remote') }] : [])
             ]}
             trigger={({ triggerProps }) => (
               <button {...triggerProps} aria-label={t('Project menu')} className="grid size-6 shrink-0 place-items-center rounded-md text-mute hover:bg-white/10 hover:text-ink">
@@ -630,13 +632,14 @@ function ProjectRow({
   )
 }
 
-export function RemoveProjectDialog({ project, mode, worktrees, onClose }: { project: Project; mode: 'forget' | 'delete'; worktrees: number; onClose: () => void }) {
-  const del = mode === 'delete'
+export function RemoveProjectDialog({ project, mode, worktrees, onClose }: { project: Project; mode: 'forget' | 'delete' | 'delete-remote'; worktrees: number; onClose: () => void }) {
+  const del = mode !== 'forget'
+  const remote = mode === 'delete-remote'
   return (
     <ConfirmDialog
-      title={del ? t('Delete {name}?', { name: project.name }) : t('Remove {name} from the workspace?', { name: project.name })}
+      title={remote ? t('Delete {name} and its GitHub repository?', { name: project.name }) : del ? t('Delete {name}?', { name: project.name }) : t('Remove {name} from the workspace?', { name: project.name })}
       danger={del}
-      confirmLabel={del ? t('Delete project') : t('Remove')}
+      confirmLabel={remote ? t('Delete project and GitHub repository') : del ? t('Delete project') : t('Remove')}
       onClose={onClose}
       onConfirm={() => actions.removeProject(project.id, mode)}
     >
@@ -650,6 +653,14 @@ export function RemoveProjectDialog({ project, mode, worktrees, onClose }: { pro
           <p className="mt-2">
             {t('The repository at')} <span className="font-mono text-ink">{project.path}</span> {t('itself is not touched.')}
           </p>
+          {remote ? (
+            <p className="mt-2">
+              {t('The repository on GitHub is deleted too, with its code, branches, issues and pull requests, for everyone who uses it.')}{' '}
+              <b className="text-ink">{t("This can't be undone.")}</b>
+            </p>
+          ) : (
+            <p className="mt-2">{t('The repository on GitHub, if there is one, is not touched.')}</p>
+          )}
         </>
       ) : (
         <p>
