@@ -22,7 +22,7 @@ export function ConfirmDialog({
         try {
           await onConfirm()
         } catch (e: any) {
-          setError(e.message?.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') ?? t('Failed'))
+          setError(t(e.message?.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') ?? 'Failed'))
           throw e
         }
       }}

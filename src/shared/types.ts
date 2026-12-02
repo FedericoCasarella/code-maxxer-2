@@ -539,6 +539,8 @@ export type Api = {
   cloneDefaults(): Promise<{ parent: string }>
   pickFolder(from?: string): Promise<string | null>
   cloneProject(url: string, parent: string, spaceId: string | null): Promise<Project>
+  /** A new, empty project: the folder parent/name with a git repository and a first commit */
+  createProject(name: string, parent: string, spaceId: string | null): Promise<Project>
   /** Link (or unlink) two projects that work together; returns the projects. */
   linkProjects(id: string, other: string, on: boolean): Promise<Project[]>
   /** Install the skill a chat proposed (skill_propose), from its approval card. */
@@ -549,7 +551,7 @@ export type Api = {
   saveSpace(s: Space): Promise<void>
   deleteSpace(id: string): Promise<void>
   updateProject(id: string, patch: { name?: string; folderId?: string | null; sort?: number; color?: string; avatarUrl?: string | null }): Promise<Project | null>
-  removeProject(id: string, mode: 'forget' | 'delete'): Promise<void>
+  removeProject(id: string, mode: 'forget' | 'delete' | 'delete-remote'): Promise<void>
   revealPath(path: string): Promise<void>
   listFolders(): Promise<ProjectFolder[]>
   saveFolder(f: ProjectFolder): Promise<void>

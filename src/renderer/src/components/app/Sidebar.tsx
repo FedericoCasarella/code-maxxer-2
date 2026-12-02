@@ -3,7 +3,7 @@ import { ApprovalsInbox } from './ApprovalsInbox'
 import {
   ArrowLeft, ArrowRight, BookOpen, Brain, GitPullRequestArrow, ChevronRight, Palette, Radar, ShieldHalf, ChevronsUpDown, CircleDot, KanbanSquare, CircleHelp, Plug, Settings, Folder, FolderInput, FolderOpen, FolderPlus, FolderSearch, GitBranch, Home, MoreHorizontal,
   Pencil, Plus, Search, Trash2, Unlink, Workflow, Zap
-, Link2, Database, Activity } from 'lucide-react'
+, Link2, Database, Activity, FilePlus2 } from 'lucide-react'
 import { usePersisted } from '@/lib/persist'
 import type { Project, ProjectFolder, Workspace } from '@shared/types'
 import { actions, getState as useStoreSnapshot, useStore } from '@/lib/store'
@@ -25,6 +25,7 @@ import { TextField } from '../affect/text-field'
 import { t } from '@/lib/i18n'
 import { Github } from './Logos'
 import { CloneRepoDialog } from './CloneRepoDialog'
+import { NewProjectDialog } from './NewProjectDialog'
 import { ProjectPicker } from './ProjectPicker'
 import { SetupGuideCard, useSetupGuide } from './SetupGuideCard'
 import { BranchMenu } from './BranchMenu'
@@ -60,9 +61,10 @@ export function Sidebar({ onCollapse }: { onCollapse: () => void }) {
   const view = useStore((s) => s.view)
   const [query, setQuery] = useState('')
   const [cloning, setCloning] = useState(false)
+  const [creating, setCreating] = useState(false)
   const [newWsFor, setNewWsFor] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<string | null>(null)
-  const [confirm, setConfirm] = useState<{ project: Project; mode: 'forget' | 'delete' } | null>(null)
+  const [confirm, setConfirm] = useState<{ project: Project; mode: 'forget' | 'delete' | 'delete-remote' } | null>(null)
   const search = useRef<HTMLInputElement>(null)
   const [openIssues, setOpenIssues] = useState(0)
   const guide = useSetupGuide()
@@ -231,17 +233,28 @@ export function Sidebar({ onCollapse }: { onCollapse: () => void }) {
             <FolderPlus size={13} />
           </button>
         </Tooltip>
-        <Tooltip content={t('Add project')} side="bottom">
-          <button onClick={() => void actions.addProject()} className="grid size-6 place-items-center rounded-md hover:bg-white/[.06] hover:text-ink" aria-label={t('Add project')}>
-            <Plus size={14} />
-          </button>
-        </Tooltip>
+        <DropdownMenu
+          align="end"
+          width={200}
+          items={[
+            { label: t('New project'), icon: <FilePlus2 size={14} />, onSelect: () => setCreating(true) },
+            { label: t('Existing folder'), icon: <FolderInput size={14} />, onSelect: () => void actions.addProject() }
+          ]}
+          trigger={({ triggerProps }) => (
+            <Tooltip content={t('Add project')} side="bottom">
+              <button {...triggerProps} className="grid size-6 place-items-center rounded-md hover:bg-white/[.06] hover:text-ink aria-expanded:bg-white/[.06]" aria-label={t('Add project')}>
+                <Plus size={14} />
+              </button>
+            </Tooltip>
+          )}
+        />
         <Tooltip content={t('Clone from GitHub')} side="bottom">
           <button onClick={() => setCloning(true)} className="grid size-6 place-items-center rounded-md hover:bg-white/[.06] hover:text-ink" aria-label={t('Clone from GitHub')}>
             <Github size={13} />
           </button>
         </Tooltip>
         {cloning && <CloneRepoDialog onClose={() => setCloning(false)} />}
+        {creating && <NewProjectDialog onClose={() => setCreating(false)} />}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4" {...dropProps(null)}>
@@ -310,6 +323,7 @@ function FolderRow({
 }: { f: ProjectFolder; count: number; highlight: boolean; dropProps: object; children: React.ReactNode }) {
   const [renaming, setRenaming] = useState(f.name === 'New folder' || f.name === t('New folder'))
   const [cloning, setCloning] = useState(false)
+  const [creating, setCreating] = useState(false)
   const [name, setName] = useState(f.name)
   const commit = () => {
     setRenaming(false)
@@ -364,6 +378,7 @@ function FolderRow({
               {
                 label: t('Add project'), icon: <FolderPlus size={14} />,
                 submenu: [
+                  { label: t('New project'), icon: <FilePlus2 size={14} />, onSelect: () => setCreating(true) },
                   { label: t('Local folder'), icon: <FolderInput size={14} />, onSelect: () => void actions.addProject(f.id) },
                   { label: 'GitHub', icon: <Github size={14} />, onSelect: () => setCloning(true) }
                 ]
@@ -380,6 +395,7 @@ function FolderRow({
         </span>
       </div>
       {cloning && <CloneRepoDialog folderId={f.id} onClose={() => setCloning(false)} />}
+      {creating && <NewProjectDialog folderId={f.id} onClose={() => setCreating(false)} />}
       {(!f.collapsed || highlight) && (
         <div className={cn('ml-[13px] border-l pl-1.5 pt-0.5', highlight ? 'border-accent/50' : 'border-line')}>
           {!f.collapsed && count > 0 && children}
@@ -443,7 +459,7 @@ function ProjectRow({
   p, index, list, folders, onNewWorkspace, onRemove
 }: {
   p: Project; index: number; list: Workspace[]; folders: ProjectFolder[]
-  onNewWorkspace: () => void; onRemove: (mode: 'forget' | 'delete') => void
+  onNewWorkspace: () => void; onRemove: (mode: 'forget' | 'delete' | 'delete-remote') => void
 }) {
   const selectedProject = useStore((s) => s.selectedProject)
   const selectedWs = useStore((s) => s.selectedWs)
@@ -582,7 +598,9 @@ function ProjectRow({
               { label: t('Reveal in Finder'), icon: <FolderSearch size={14} />, onSelect: () => void window.cm.revealPath(p.path) },
               { label: t('Settings'), icon: <Settings size={14} />, divider: true, onSelect: () => actions.openSettings(`project:${p.id}`) },
               { label: t('Remove from workspace'), icon: <Unlink size={14} />, divider: true, onSelect: () => onRemove('forget') },
-              { label: t('Delete project'), icon: <Trash2 size={14} />, danger: true, onSelect: () => onRemove('delete') }
+              { label: t('Delete project'), icon: <Trash2 size={14} />, danger: true, onSelect: () => onRemove('delete') },
+              // Only for a project with a repository online
+              ...(p.owner ? [{ label: t('Delete project and GitHub repository'), icon: <Trash2 size={14} />, danger: true, onSelect: () => onRemove('delete-remote') }] : [])
             ]}
             trigger={({ triggerProps }) => (
               <button {...triggerProps} aria-label={t('Project menu')} className="grid size-6 shrink-0 place-items-center rounded-md text-mute hover:bg-white/10 hover:text-ink">
@@ -614,13 +632,14 @@ function ProjectRow({
   )
 }
 
-export function RemoveProjectDialog({ project, mode, worktrees, onClose }: { project: Project; mode: 'forget' | 'delete'; worktrees: number; onClose: () => void }) {
-  const del = mode === 'delete'
+export function RemoveProjectDialog({ project, mode, worktrees, onClose }: { project: Project; mode: 'forget' | 'delete' | 'delete-remote'; worktrees: number; onClose: () => void }) {
+  const del = mode !== 'forget'
+  const remote = mode === 'delete-remote'
   return (
     <ConfirmDialog
-      title={del ? t('Delete {name}?', { name: project.name }) : t('Remove {name} from the workspace?', { name: project.name })}
+      title={remote ? t('Delete {name} and its GitHub repository?', { name: project.name }) : del ? t('Delete {name}?', { name: project.name }) : t('Remove {name} from the workspace?', { name: project.name })}
       danger={del}
-      confirmLabel={del ? t('Delete project') : t('Remove')}
+      confirmLabel={remote ? t('Delete project and GitHub repository') : del ? t('Delete project') : t('Remove')}
       onClose={onClose}
       onConfirm={() => actions.removeProject(project.id, mode)}
     >
@@ -634,6 +653,14 @@ export function RemoveProjectDialog({ project, mode, worktrees, onClose }: { pro
           <p className="mt-2">
             {t('The repository at')} <span className="font-mono text-ink">{project.path}</span> {t('itself is not touched.')}
           </p>
+          {remote ? (
+            <p className="mt-2">
+              {t('The repository on GitHub is deleted too, with its code, branches, issues and pull requests, for everyone who uses it.')}{' '}
+              <b className="text-ink">{t("This can't be undone.")}</b>
+            </p>
+          ) : (
+            <p className="mt-2">{t('The repository on GitHub, if there is one, is not touched.')}</p>
+          )}
         </>
       ) : (
         <p>
