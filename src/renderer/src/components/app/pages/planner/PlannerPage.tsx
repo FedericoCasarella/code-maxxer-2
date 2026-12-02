@@ -219,7 +219,11 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
   const [comments, setComments] = useState<BriefComment[]>([])
   const [versions, setVersions] = useState<BriefVersion[]>([])
   // The comments show only when asked for; a passage selected to comment on opens them with a draft
-  const [showComments, setShowComments] = useState(false)
+  // The side panel opens only from the toolbar: the comments or the history of the reviews
+  const [side, setSide] = useState<'comments' | 'history' | null>(null)
+  const showComments = side === 'comments'
+  const setShowComments = (v: boolean | ((x: boolean) => boolean)) =>
+    setSide((cur) => ((typeof v === 'function' ? v(cur === 'comments') : v) ? 'comments' : null))
   const [draft, setDraft] = useState<{ quote: string; text: string } | null>(null)
   const [picked, setPicked] = useState<string | null>(null)
   const [pulse, setPulse] = useState<string | null>(null)
@@ -400,7 +404,7 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
       <>
       {error && <div className="mx-6 mt-3 rounded-lg bg-bad/10 px-3 py-2 text-[12px] text-bad">{error}</div>}
       <ResizablePanelGroup direction="horizontal" className="min-h-0 flex-1">
-        <ResizablePanel id="brief-text" defaultSize={72} minSize={40} className="flex">
+        <ResizablePanel id="brief-text" defaultSize={side ? 72 : 100} minSize={40} className="flex">
         <div className="selectable flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <BriefEditor
             ref={editor}
@@ -415,6 +419,19 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
             }}
             actions={
               <>
+                <Tooltip content={t('Reviews')}>
+                  <span>
+                    <IconButton
+                      size="sm"
+                      variant="secondary"
+                      title=""
+                      pressed={side === 'history'}
+                      label={t('Reviews')}
+                      icon={<History size={15} />}
+                      onClick={() => setSide((cur) => (cur === 'history' ? null : 'history'))}
+                    />
+                  </span>
+                </Tooltip>
                 <Tooltip content={open.length ? t('Comments ({n})', { n: open.length }) : t('Comments')}>
                   <span>
                     <IconButton
@@ -457,9 +474,11 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
           />
         </div>
         </ResizablePanel>
+        {side && (
+        <>
         <ResizableHandle withHandle />
         <ResizablePanel id="brief-side" defaultSize={28} minSize={20} maxSize={55} className="flex">
-        {/* Beside the brief: the versions it went through, or the comments when asked for */}
+        {/* Beside the brief, when asked for: the comments, or the reviews and versions it went through */}
         <aside className="flex min-w-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4">
           {showComments ? (
             <>
@@ -508,10 +527,12 @@ function PlanBrief({ id, leftCollapsed, onExpandLeft }: { id: string; leftCollap
               {comments.length > 0 && <div aria-hidden className="h-[60vh] shrink-0" />}
             </>
           ) : (
-            <AgentTrail title={t('Versions')} steps={trail} labels={trailLabels()} />
+            <AgentTrail title={t('Reviews')} steps={trail} labels={trailLabels()} />
           )}
         </aside>
         </ResizablePanel>
+        </>
+        )}
       </ResizablePanelGroup>
       </>
       )}

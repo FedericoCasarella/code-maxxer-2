@@ -533,4 +533,5 @@ export default {
   'What changed in the brief': 'Cosa è cambiato nel brief',
   'The passage': 'Il passaggio',
   'Not applied': 'Non applicata',
+  'Reviews': 'Revisioni',
 }
