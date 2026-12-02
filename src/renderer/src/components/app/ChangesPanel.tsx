@@ -70,7 +70,7 @@ export function ChangesPanel() {
           onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
         />
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
+      <div className="cm-pr-list flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
         {!found.length && (q ? <p className="px-1 text-[12px] text-mute">{t('No pull requests match')}</p> : <EmptyState bare icon={<GitPullRequest size={18} />} title={t('No pull requests yet')} text={t('When an agent commits work for one of your requests, it waits here for your OK before it is pushed.')} />)}
         {pending.length > 0 && !q && <AllHeader pending={pending} />}
         {pending.map((c) => (
