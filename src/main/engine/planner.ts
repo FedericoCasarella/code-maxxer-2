@@ -30,6 +30,9 @@ create table if not exists planner_comments (
 );
 alter table planner_comments add column if not exists outcome text;
 alter table planner_comments add column if not exists applied text;
+alter table planner_plans add column if not exists reviewed_brief text;
+alter table planner_plans add column if not exists review_base text;
+alter table planner_plans add column if not exists review_round int not null default 0;
 alter table planner_plans add column if not exists gantt_status text not null default 'none';
 alter table planner_plans add column if not exists gantt_start timestamptz;
 create table if not exists planner_features (
@@ -149,11 +152,19 @@ export async function review(id: string, prompt: string, ganttPrompt?: string): 
   if (ganttPrompt) ganttAsk.set(id, ganttPrompt)
   const p = await get(id)
   if (!p.brief.content.trim()) throw new Error('The brief is empty')
-  await pool.query("update planner_plans set brief_status='review' where id=$1", [id])
+  // The brief the last review saw becomes this review's base: later rounds look only at what changed since
+  await pool.query(
+    "update planner_plans set brief_status='review', review_base=reviewed_brief, reviewed_brief=brief, review_round=review_round+1 where id=$1",
+    [id]
+  )
   changed(id)
   await ask(p, prompt)
   return get(id)
 }
+
+/** The brief's blocks (paragraphs, list items, headings) as plain lines, to tell what changed between two reviews */
+const blocks = (md: string) =>
+  md.split('\n').map((l) => l.trim()).filter(Boolean)
 
 /** The ask to lay out the Gantt, in the user's language, handed over with the review that may confirm the brief */
 const ganttAsk = new Map<string, string>()
@@ -298,7 +309,9 @@ export async function plannerProtocol(wsId: string): Promise<string> {
     'REVIEW (when a message asks for it): read the brief with mcp__cm2__plan_brief_read, then act as a careful reviewer. For each problem leave a comment with mcp__cm2__plan_comment: ' +
     'quote the exact passage it is about, copied verbatim from the brief and always a whole unit: a full sentence, a whole list item or a whole paragraph, never a few words; say what is missing, unclear or wrong, ask the questions that must be answered, ' +
     'and when you can, give a rewrite of that whole passage as suggestion (it replaces the quote as one block if the user accepts it: same markdown, the full sentence, item or paragraph rewritten). ' +
+    'The FIRST review is the full one: go through the whole brief once and raise everything that matters now, so the user does not get new points round after round. ' +
     'Cover gaps in requirements, edge cases, security, data, roles, and conflicts with what the codebase already does. A few sharp comments beat many small ones. ' +
+    'LATER reviews follow what mcp__cm2__plan_brief_read says: only the blocks changed since the last review, nothing already decided. ' +
     'Write each comment as short markdown that reads at a glance: one line saying the problem, then options or questions as a bullet list (never "(a) … (b) …" inline), key words in bold. ' +
     'Then call mcp__cm2__plan_review_done with a one-line summary, and reply in one or two lines. ' +
     'ONE COMMENT AGAIN (when a message asks you to look again at [comment <id>], the user\'s or yours): read the brief as it is now, then update that comment with mcp__cm2__plan_comment_update: ' +
@@ -322,11 +335,31 @@ export const plannerActions = {
   async plan_brief_read(wsId: string) {
     const p = await planOfWorkspace(wsId)
     if (!p) return { text: 'This chat is not a Plan mode plan', error: true }
-    const open = (await comments(p.id)).filter((c) => !c.resolved)
+    const all = await comments(p.id)
+    const open = all.filter((c) => !c.resolved)
+    const r = (await pool.query('select review_base, review_round from planner_plans where id=$1', [p.id])).rows[0]
+    let rounds = ''
+    // A later review: only what changed since the last one is open to new comments; what was decided stays decided
+    const closed = all.filter((c) => c.resolved)
+    if (p.brief.status === 'review' && (r?.review_round > 1 || closed.length)) {
+      // No snapshot from before (a plan reviewed before rounds were kept): the blocks the decided comments rewrote
+      const touched = closed.map((c) => c.applied).filter((x): x is string => !!x)
+      const changedNow =
+        r.review_base != null
+          ? blocks(p.brief.content).filter((b) => !new Set(blocks(r.review_base)).has(b))
+          : blocks(p.brief.content).filter((b) => touched.some((x) => b.includes(x.trim().slice(0, 40))))
+      rounds =
+        `\n\nREVIEW ROUND ${Math.max(2, r.review_round)}. You already reviewed this brief; everything outside the changed blocks below was checked then and is not open again. ` +
+        'Comment only on a changed block that is still wrong, missing something or now contradicts the rest. Never raise again what a closed comment covered, ' +
+        'never propose again a rewrite the user rejected. If nothing is wrong, close the review with no comments.' +
+        `\n\nChanged since the last review (${changedNow.length}):\n${changedNow.map((b) => `- ${b}`).join('\n') || '- nothing'}` +
+        (closed.length ? `\n\nAlready decided (do not raise again):\n${closed.map((c) => `- [${c.outcome ?? 'resolved'}] "${c.quote}": ${c.text.split('\n')[0]}`).join('\n')}` : '')
+    }
     return {
       text:
         `Brief (${p.brief.status}, version ${p.brief.version}):\n\n${p.brief.content || '(empty)'}` +
-        (open.length ? `\n\nOpen comments:\n${open.map((c) => `- [comment ${c.id}, by ${c.author}] "${c.quote}": ${c.text}`).join('\n')}` : '')
+        (open.length ? `\n\nOpen comments:\n${open.map((c) => `- [comment ${c.id}, by ${c.author}] "${c.quote}": ${c.text}`).join('\n')}` : '') +
+        rounds
     }
   },
   async plan_brief_write(wsId: string, a: any) {
