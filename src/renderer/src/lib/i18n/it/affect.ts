@@ -504,4 +504,5 @@ export default {
   'On a passage no longer in the brief': 'Su un passaggio non più nel brief',
   'On the whole brief': 'Sull\'intero brief',
   'Accept': 'Accetta',
+  'Mark done': 'Segna come fatta',
 }
