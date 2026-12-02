@@ -19,6 +19,7 @@ const api: Omit<Api, 'recon' | 'scm' | 'design' | 'learning' | 'brainAll' | 'aut
   cloneDefaults: () => ipcRenderer.invoke('projects:cloneDefaults'),
   pickFolder: (from) => ipcRenderer.invoke('projects:pickFolder', from),
   cloneProject: (url, parent, spaceId) => ipcRenderer.invoke('projects:clone', url, parent, spaceId),
+  createProject: (name, parent, spaceId) => ipcRenderer.invoke('projects:create', name, parent, spaceId),
   linkProjects: (id, other, on) => ipcRenderer.invoke('projects:link', id, other, on),
   installSkillProposal: (wsId, url) => ipcRenderer.invoke('skills:installProposal', wsId, url),
   acceptAgentProposal: (wsId, proposal) => ipcRenderer.invoke('agents:acceptProposal', wsId, proposal),

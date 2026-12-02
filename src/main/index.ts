@@ -380,6 +380,16 @@ function handlers() {
     if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split('\n').slice(-3).join(' ') || 'Clone failed')
     return registerProject(target, spaceId)
   })
+  // A new project from scratch: an empty folder, a git repository with a first commit, the project registered
+  ipcMain.handle('projects:create', async (_e, name: string, parent: string, spaceId: string | null) => {
+    const n = String(name ?? '').trim()
+    if (!n || /[/\\:]/.test(n) || n.startsWith('.')) throw new Error('Not a valid project name')
+    const target = join(String(parent), n)
+    if (existsSync(target)) throw new Error(`${target} already exists`)
+    await mkdir(target, { recursive: true })
+    await ensureRepo(target)
+    return registerProject(target, spaceId)
+  })
   /** The project this folder would repeat: the same folder, the same repo online, or the same name (and owner). */
   async function duplicateOf(path: string, remote: Awaited<ReturnType<typeof remoteInfo>> | null) {
     const norm = (x: string) => {

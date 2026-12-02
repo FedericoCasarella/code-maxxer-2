@@ -505,4 +505,8 @@ export default {
   'On the whole brief': 'Sull\'intero brief',
   'Accept': 'Accetta',
   'Mark done': 'Segna come fatta',
+  'New project': 'Nuovo progetto',
+  'Existing folder': 'Cartella esistente',
+  'What to build': 'Cosa costruire',
+  'Set up this new project from scratch: {what}. Create the structure, install the dependencies, make a first page that runs, then commit.': 'Imposta questo nuovo progetto da zero: {what}. Crea la struttura, installa le dipendenze, fai una prima pagina che funziona, poi fai il commit.',
 }

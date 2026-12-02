@@ -3,7 +3,7 @@ import { ApprovalsInbox } from './ApprovalsInbox'
 import {
   ArrowLeft, ArrowRight, BookOpen, Brain, GitPullRequestArrow, ChevronRight, Palette, Radar, ShieldHalf, ChevronsUpDown, CircleDot, KanbanSquare, CircleHelp, Plug, Settings, Folder, FolderInput, FolderOpen, FolderPlus, FolderSearch, GitBranch, Home, MoreHorizontal,
   Pencil, Plus, Search, Trash2, Unlink, Workflow, Zap
-, Link2, Database, Activity } from 'lucide-react'
+, Link2, Database, Activity, FilePlus2 } from 'lucide-react'
 import { usePersisted } from '@/lib/persist'
 import type { Project, ProjectFolder, Workspace } from '@shared/types'
 import { actions, getState as useStoreSnapshot, useStore } from '@/lib/store'
@@ -25,6 +25,7 @@ import { TextField } from '../affect/text-field'
 import { t } from '@/lib/i18n'
 import { Github } from './Logos'
 import { CloneRepoDialog } from './CloneRepoDialog'
+import { NewProjectDialog } from './NewProjectDialog'
 import { ProjectPicker } from './ProjectPicker'
 import { SetupGuideCard, useSetupGuide } from './SetupGuideCard'
 import { BranchMenu } from './BranchMenu'
@@ -60,6 +61,7 @@ export function Sidebar({ onCollapse }: { onCollapse: () => void }) {
   const view = useStore((s) => s.view)
   const [query, setQuery] = useState('')
   const [cloning, setCloning] = useState(false)
+  const [creating, setCreating] = useState(false)
   const [newWsFor, setNewWsFor] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<string | null>(null)
   const [confirm, setConfirm] = useState<{ project: Project; mode: 'forget' | 'delete' } | null>(null)
@@ -231,17 +233,28 @@ export function Sidebar({ onCollapse }: { onCollapse: () => void }) {
             <FolderPlus size={13} />
           </button>
         </Tooltip>
-        <Tooltip content={t('Add project')} side="bottom">
-          <button onClick={() => void actions.addProject()} className="grid size-6 place-items-center rounded-md hover:bg-white/[.06] hover:text-ink" aria-label={t('Add project')}>
-            <Plus size={14} />
-          </button>
-        </Tooltip>
+        <DropdownMenu
+          align="end"
+          width={200}
+          items={[
+            { label: t('New project'), icon: <FilePlus2 size={14} />, onSelect: () => setCreating(true) },
+            { label: t('Existing folder'), icon: <FolderInput size={14} />, onSelect: () => void actions.addProject() }
+          ]}
+          trigger={({ triggerProps }) => (
+            <Tooltip content={t('Add project')} side="bottom">
+              <button {...triggerProps} className="grid size-6 place-items-center rounded-md hover:bg-white/[.06] hover:text-ink aria-expanded:bg-white/[.06]" aria-label={t('Add project')}>
+                <Plus size={14} />
+              </button>
+            </Tooltip>
+          )}
+        />
         <Tooltip content={t('Clone from GitHub')} side="bottom">
           <button onClick={() => setCloning(true)} className="grid size-6 place-items-center rounded-md hover:bg-white/[.06] hover:text-ink" aria-label={t('Clone from GitHub')}>
             <Github size={13} />
           </button>
         </Tooltip>
         {cloning && <CloneRepoDialog onClose={() => setCloning(false)} />}
+        {creating && <NewProjectDialog onClose={() => setCreating(false)} />}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4" {...dropProps(null)}>
@@ -310,6 +323,7 @@ function FolderRow({
 }: { f: ProjectFolder; count: number; highlight: boolean; dropProps: object; children: React.ReactNode }) {
   const [renaming, setRenaming] = useState(f.name === 'New folder' || f.name === t('New folder'))
   const [cloning, setCloning] = useState(false)
+  const [creating, setCreating] = useState(false)
   const [name, setName] = useState(f.name)
   const commit = () => {
     setRenaming(false)
@@ -364,6 +378,7 @@ function FolderRow({
               {
                 label: t('Add project'), icon: <FolderPlus size={14} />,
                 submenu: [
+                  { label: t('New project'), icon: <FilePlus2 size={14} />, onSelect: () => setCreating(true) },
                   { label: t('Local folder'), icon: <FolderInput size={14} />, onSelect: () => void actions.addProject(f.id) },
                   { label: 'GitHub', icon: <Github size={14} />, onSelect: () => setCloning(true) }
                 ]
@@ -380,6 +395,7 @@ function FolderRow({
         </span>
       </div>
       {cloning && <CloneRepoDialog folderId={f.id} onClose={() => setCloning(false)} />}
+      {creating && <NewProjectDialog folderId={f.id} onClose={() => setCreating(false)} />}
       {(!f.collapsed || highlight) && (
         <div className={cn('ml-[13px] border-l pl-1.5 pt-0.5', highlight ? 'border-accent/50' : 'border-line')}>
           {!f.collapsed && count > 0 && children}
