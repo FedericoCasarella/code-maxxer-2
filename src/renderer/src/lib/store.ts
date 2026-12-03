@@ -1,3 +1,4 @@
+import { PLAN_MODE } from '@shared/features'
 import { useSyncExternalStore } from 'react'
 import runDoneSound from '@/assets/run-finita.mp3'
 import { t } from '@/lib/i18n'
@@ -581,7 +582,7 @@ export const actions = {
     set({ projects: state.projects.map((p) => (p.id === id ? { ...p, name } : p)) })
     await window.cm.updateProject(id, { name })
   },
-  async removeProject(id: string, mode: 'forget' | 'delete') {
+  async removeProject(id: string, mode: 'forget' | 'delete' | 'delete-remote') {
     await window.cm.removeProject(id, mode)
     if (state.selectedProject === id) set({ selectedProject: null })
     await actions.reloadProjects()
@@ -657,6 +658,8 @@ export const actions = {
   },
   /** Plan mode: the list of plans (null) or one plan's brief */
   openPlanner(planId: string | null) {
+    // Not released yet: locked
+    if (!PLAN_MODE) return
     if (state.view !== 'designer' && state.view !== 'planner') workWs = state.selectedWs
     set({ view: 'planner', planId })
   },

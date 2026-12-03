@@ -159,7 +159,14 @@ const openBranch = (wsId: string) => {
 const fixIssue = async (i: Issue, move: () => Promise<void>) => {
   await move()
   openBranch(i.workspaceId)
-  const text = [t('Fix this issue found on the board:'), '', `**${i.title}**`, i.body].filter((x) => x !== undefined).join('\n').trim()
+  const text = [
+    t('Fix this issue found on the board:'),
+    '',
+    `**${i.title}**`,
+    i.body,
+    '',
+    t('When it is fixed and verified, mark it resolved with mcp__cm2__brain_resolve {id: "{id}"}.', { id: i.id })
+  ].filter((x) => x !== undefined).join('\n').trim()
   void window.cm.send({ ...loadPrefs(), workspaceId: i.workspaceId, text })
   window.dispatchEvent(new CustomEvent('cm-sent', { detail: i.workspaceId }))
 }
@@ -187,7 +194,7 @@ function inboxTask(c: Card, prs: Record<string, BranchPr | null>, move: (key: st
       steps: [...tk.steps.map((x) => ({ label: x.title })), ...tk.commits.map((x) => ({ label: `${x.sha.slice(0, 7)} ${x.subject}` }))],
       actions: [
         ...(tk.status === 'failed' ? [{ label: t('Retry'), primary: true, onClick: to('todo') }] : []),
-        ...(c.col === 'done' || c.col === 'closed' ? [{ label: t('Reopen'), onClick: to('todo') }] : []),
+        ...(c.col === 'done' || c.col === 'closed' ? [{ label: t('Reopen'), onClick: to('todo') }] : [{ label: t('Mark done'), icon: <Check size={14} />, onClick: to('done') }]),
         ...(pr ? [{ label: `PR #${pr.number}`, onClick: () => window.open(pr.url, '_blank') }] : []),
         { label: t('Open'), primary: tk.status !== 'failed', onClick: () => void openTaskChat(tk) }
       ]
@@ -216,11 +223,9 @@ function inboxTask(c: Card, prs: Record<string, BranchPr | null>, move: (key: st
               primary: true,
               icon: <Wand2 size={14} />,
               onClick: () => void fixIssue(i, () => move(c.key, 'in_progress')),
-              menu: [
-                { label: t('Mark resolved'), icon: <Check size={14} />, onSelect: to('done') },
-                { label: t("Won't do"), icon: <Ban size={14} />, onSelect: to('closed') }
-              ]
-            }
+              menu: [{ label: t("Won't do"), icon: <Ban size={14} />, onSelect: to('closed') }]
+            },
+            { label: t('Mark done'), icon: <Check size={14} />, onClick: to('done') }
           ]
         : [{ label: t('Reopen'), icon: <RotateCcw size={14} />, onClick: to('todo') }])
     ]
