@@ -159,7 +159,14 @@ const openBranch = (wsId: string) => {
 const fixIssue = async (i: Issue, move: () => Promise<void>) => {
   await move()
   openBranch(i.workspaceId)
-  const text = [t('Fix this issue found on the board:'), '', `**${i.title}**`, i.body].filter((x) => x !== undefined).join('\n').trim()
+  const text = [
+    t('Fix this issue found on the board:'),
+    '',
+    `**${i.title}**`,
+    i.body,
+    '',
+    t('When it is fixed and verified, mark it resolved with mcp__cm2__brain_resolve {id: "{id}"}.', { id: i.id })
+  ].filter((x) => x !== undefined).join('\n').trim()
   void window.cm.send({ ...loadPrefs(), workspaceId: i.workspaceId, text })
   window.dispatchEvent(new CustomEvent('cm-sent', { detail: i.workspaceId }))
 }
