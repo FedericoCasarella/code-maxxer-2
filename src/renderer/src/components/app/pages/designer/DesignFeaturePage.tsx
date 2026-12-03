@@ -70,12 +70,6 @@ export function DesignFeaturePage({ id }: { id: string }) {
       off()
     }
   }, [id])
-  // The feature's provider isn't connected but another one is: that one
-  useEffect(() => {
-    if (!f || !gen || gen[f.provider].ready) return
-    const other = PROVIDERS.find((p) => gen[p.id].ready)
-    if (other) void window.cm.designer.update(f.id, { provider: other.id })
-  }, [f?.provider, gen])
   // The designer's chat: its messages load without leaving this page
   useEffect(() => {
     if (f?.workspaceId) void actions.selectWorkspace(f.workspaceId, true)
