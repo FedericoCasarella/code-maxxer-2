@@ -206,7 +206,8 @@ export async function imageGen(): Promise<ImageGenState> {
   const via = s.gpt?.via ?? 'cli'
   // The Codex CLI, signed in: it generates images with the user's ChatGPT plan
   const cli = existsSync(join(homedir(), '.codex', 'auth.json')) && existsSync(bin('codex'))
-  const hf = await higgsfield.connected()
+  // Connected only with a token that still works: an expired sign-in that can't refresh asks to sign in again
+  const hf = !!(await higgsfield.accessToken())
   return {
     higgsfield: { connected: hf, ready: hf },
     gpt: { via, hasKey: !!s.gpt?.key, cli, model: s.gpt?.model || 'gpt-image-1', ready: via === 'cli' ? cli : !!s.gpt?.key }
@@ -245,8 +246,11 @@ export async function designerProtocol(wsId: string, worktree: string): Promise<
   const f = await featureOfWorkspace(wsId)
   if (!f) return ''
   const ds = readManifest(worktree)
+  const hfOff = f.provider === 'higgsfield' && !(await higgsfield.accessToken())
   const gen =
-    f.provider === 'higgsfield'
+    hfOff
+      ? 'Previews: the provider is Higgsfield but its sign-in expired, so its tools are not available: do NOT generate previews any other way (never mcp__cm2__design_generate), tell the user to sign in to Higgsfield again in Settings → Image generation.'
+      : f.provider === 'higgsfield'
       ? 'Previews: generate them with the Higgsfield MCP tools (mcp__higgsfield__*, image models such as GPT Image 2 or Nano Banana), then put each result on the board with mcp__cm2__design_board_add (url).'
       : 'Previews: generate them with mcp__cm2__design_generate (it calls GPT image generation and puts the images on the board).'
   return (
@@ -389,6 +393,8 @@ export const designerActions = {
   async design_generate(wsId: string, a: any, worktree: string) {
     const f = await featureOfWorkspace(wsId)
     if (!f) return { text: 'This chat is not a Design mode feature', error: true }
+    if (f.provider !== 'gpt')
+      return { text: 'This feature generates with Higgsfield, not GPT: use the mcp__higgsfield__* tools. If they are not available, its sign-in expired: tell the user to sign in to Higgsfield again in Settings → Image generation.', error: true }
     const ids = await generateGpt(f, String(a.prompt ?? ''), Number(a.count ?? 2), String(a.stack ?? 'Previews'), worktree)
     await event(f.id, 'generated', 'Previews generated')
     changed(f.id)
