@@ -463,7 +463,7 @@ const TOOLS = [
   },
   {
     name: 'brain_resolve',
-    description: 'Mark an issue as resolved.',
+    description: 'Mark an issue as resolved (any issue of this project, also one filed from another chat). Call it as soon as you fixed and verified an issue: the board and GitHub close it.',
     inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }
   },
   {
@@ -1169,8 +1169,13 @@ async function call(name: string, a: any): Promise<string> {
       return `OK: the "${p.name}" pipeline starts on this task when your turn ends. Stop now with one short line saying so.`
     }
     case 'brain_resolve': {
-      await pool.query("update brain_entries set resolved=true, status='resolved' where id=$1 and workspace_id=$2", [a.id, WS])
-      return 'Resolved.'
+      // Any issue of this chat's project: the board's Risolvi or a fix may land on another branch's chat.
+      const r = await pool.query(
+        `update brain_entries set resolved=true, status='resolved' where id=$1 and workspace_id in
+           (select id from workspaces where project_id = (select project_id from workspaces where id=$2))`,
+        [a.id, WS]
+      )
+      return r.rowCount ? 'Resolved.' : `Not found: no entry ${a.id} in this project.`
     }
   }
   throw new Error(`Unknown tool ${name}`)

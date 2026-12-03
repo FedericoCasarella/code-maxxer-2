@@ -504,6 +504,7 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
           ((r) => (r ? r + '\n' : ''))(await loopStatsRule(ws.projectId))
         : 'You are the code-maxxer orchestrator in direct mode: act on the files yourself. ') +
       'Use mcp__cm2__brain_search before re-investigating known problems and mcp__cm2__brain_record to save issues, lessons and decisions worth keeping. ' +
+      'When your work fixes an open issue (one the user names, or one brain_search kind=issue open=true lists), mark it resolved with mcp__cm2__brain_resolve {id} once verified: open issues stay on the board and on GitHub until you do. ' +
       (await mainBranchRule(ws)) +
       (await projectNotesRule(ws)) +
       COMMIT_RULE + ' ' + TERMINAL_RULE + BROWSER_RULE + ' ' + PLAN_RULE + ' ' + ASK_RULE + ' ' + WATCH_RULE + DB_RULE + (designerRole || plannerRole || (await designProtocol(ws.id)) || designRule(ws.worktreePath)) +
