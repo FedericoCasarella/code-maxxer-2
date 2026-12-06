@@ -478,6 +478,8 @@ export type BrainEntry = {
   nodeId: string | null
   resolved: boolean
   createdAt: string
+  /** A lesson in use (the Learning panel's): it guides every run of the project */
+  learned?: boolean
 }
 
 export type Api = {
