@@ -1,4 +1,5 @@
 import pg from 'pg'
+import { randomUUID } from 'node:crypto'
 import { app } from 'electron'
 import { LOCAL_DB_PORT } from './localdb'
 import type { Agent, ProjectFolder, RunRow, ScheduledRun, Space, BrainEntry, Issue, IssueStatus, Message, Pipeline, PipelineRunState, Project, Workspace } from '@shared/types'
@@ -437,15 +438,43 @@ export const db = {
        where w.project_id=$1 order by b.created_at desc limit 1000`,
       [projectId]
     )
-    return r.rows.map((x) => ({
-      id: x.id, workspaceId: x.workspace_id, kind: x.kind, title: x.title, body: x.body, nodeId: x.node_id,
-      resolved: x.resolved, createdAt: x.created_at.toISOString(), branch: x.branch
-    }))
+    // The lessons in use (the Learning panel's, which guide every run) are the project's lessons too
+    const l = await pool.query(
+      `select l.id, l.title, l.body, l.situation, l.created_at, c.workspace_id, w.branch
+       from learning_lessons l left join learning_cycles c on c.id=l.cycle_id left join workspaces w on w.id=c.workspace_id
+       where l.project_id=$1 and l.status in ('active','retired') order by l.created_at desc limit 1000`,
+      [projectId]
+    )
+    return [
+      ...l.rows.map((x) => ({
+        id: x.id, workspaceId: x.workspace_id ?? '', kind: 'lesson' as const, title: x.title, body: x.body || x.situation || '', nodeId: null,
+        resolved: false, createdAt: x.created_at.toISOString(), branch: x.branch ?? '', learned: true
+      })),
+      ...r.rows.map((x) => ({
+        id: x.id, workspaceId: x.workspace_id, kind: x.kind, title: x.title, body: x.body, nodeId: x.node_id,
+        resolved: x.resolved, createdAt: x.created_at.toISOString(), branch: x.branch
+      }))
+    ].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   },
-  async saveBrainEntry(projectId: string, e: { id?: string; kind: string; title: string; body: string }) {
+  /** True when the entry is a lesson in use (Learning panel): the app tells that panel to reload */
+  async saveBrainEntry(projectId: string, e: { id?: string; kind: string; title: string; body: string }): Promise<boolean> {
     if (e.id) {
+      // A lesson in use: its title and details (the situation it shows when it has no details stays as it is)
+      const l = await pool.query(
+        `update learning_lessons set title=$2, body=case when $3 = situation then body else $3 end where id=$1 returning id`,
+        [e.id, e.title.slice(0, 300), e.body]
+      )
+      if (l.rowCount) return true
       await pool.query('update brain_entries set kind=$2, title=$3, body=$4 where id=$1', [e.id, e.kind, e.title, e.body])
-      return
+      return false
+    }
+    // A new lesson goes where lessons are used: active at once, in every run of the project
+    if (e.kind === 'lesson') {
+      await pool.query(
+        `insert into learning_lessons(id, project_id, title, body, kind, status) values($1,$2,$3,$4,'always','active')`,
+        [randomUUID(), projectId, e.title.slice(0, 300), e.body]
+      )
+      return true
     }
     // New entries from the UI live on the project's main checkout.
     const ws = (await pool.query(
@@ -456,9 +485,14 @@ export const db = {
     await pool.query('insert into brain_entries(id,workspace_id,kind,title,body) values($1,$2,$3,$4,$5)', [
       'b_' + Math.random().toString(36).slice(2, 10), ws.id, e.kind, e.title, e.body
     ])
+    return false
   },
-  async deleteBrainEntry(id: string) {
+  /** The project of a deleted lesson in use, for the Learning panel to reload */
+  async deleteBrainEntry(id: string): Promise<string | null> {
+    const l = await pool.query('delete from learning_lessons where id=$1 returning project_id', [id])
+    if (l.rowCount) return l.rows[0].project_id
     await pool.query('delete from brain_entries where id=$1', [id])
+    return null
   },
   async getSetting<T>(key: string): Promise<T | null> {
     const r = await pool.query('select value from settings where key=$1', [key])
