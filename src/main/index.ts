@@ -924,8 +924,13 @@ function handlers() {
   ipcMain.handle('runs:list', (_e, id: string) => db.runs(id))
   ipcMain.handle('brain:list', (_e, id: string) => db.brain(id))
   ipcMain.handle('brain:project', (_e, id: string) => db.projectBrain(id))
-  ipcMain.handle('brain:save', (_e, pid: string, entry) => db.saveBrainEntry(pid, entry))
-  ipcMain.handle('brain:delete', (_e, id: string) => db.deleteBrainEntry(id))
+  ipcMain.handle('brain:save', async (_e, pid: string, entry) => {
+    if (await db.saveBrainEntry(pid, entry)) emit({ type: 'learning', projectId: pid })
+  })
+  ipcMain.handle('brain:delete', async (_e, id: string) => {
+    const pid = await db.deleteBrainEntry(id)
+    if (pid) emit({ type: 'learning', projectId: pid })
+  })
   // CLAUDE.md at the project root: Claude Code reads it at the start of every run.
   ipcMain.handle('claudemd:read', async (_e, pid: string) => {
     const p = await db.project(pid)
