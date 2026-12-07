@@ -304,6 +304,8 @@ export type SendOptions = {
   batch?: { text: string; attachments?: Attachment[] }[]
   /** Plan mode: the agent proposes a plan and waits for approval before changing files */
   planFirst?: boolean
+  /** Autonomo: the agent's questions (ask_user) take its recommended answers right away, the run never waits on them */
+  autonomous?: boolean
 }
 
 export type ScheduledRun = {

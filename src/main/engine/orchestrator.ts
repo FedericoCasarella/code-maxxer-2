@@ -48,10 +48,12 @@ const ASK_RULE =
  * Questions asked mid-run: ask_user shows them in the chat and waits for the answers without ending the turn, so a
  * pipeline or a long job goes on where it was. The MCP waits in rounds (one bridge call can't last forever).
  */
-type PendingAsk = { wsId: string; questions: Extract<Block, { kind: 'ask' }>['questions']; answer?: string; wake: (() => void)[] }
+type PendingAsk = { wsId: string; questions: Extract<Block, { kind: 'ask' }>['questions']; answer?: string; /** Taken by Autonomo, not by the user */ auto?: boolean; wake: (() => void)[] }
 const pendingAsks = new Map<string, PendingAsk>()
 /** The live run of each branch puts the questions in its message */
-const askSinks = new Map<string, { show: (id: string, questions: Extract<Block, { kind: 'ask' }>['questions']) => void; answered: (id: string, text: string) => void }>()
+const askSinks = new Map<string, { autonomous?: boolean; show: (id: string, questions: Extract<Block, { kind: 'ask' }>['questions'], auto?: boolean) => void; answered: (id: string, text: string) => void }>()
+/** The answer Autonomo marks, so the agent knows it chose (the MCP strips it) */
+export const AUTO_ANSWER = '__AUTO__\n'
 
 export function openAsk(wsId: string, input: any): string {
   const qs = Array.isArray(input?.questions) ? input.questions : []
@@ -61,8 +63,12 @@ export function openAsk(wsId: string, input: any): string {
     .map((q: any, i: number) => ({ id: `q${i}`, title: String(q.title), detail: q.detail ? String(q.detail) : undefined, primary: String(q.primary), secondary: String(q.secondary) }))
   if (!questions.length) return ''
   const id = 'ask_' + randomUUID().slice(0, 12)
-  pendingAsks.set(id, { wsId, questions, wake: [] })
-  askSinks.get(wsId)?.show(id, questions)
+  const sink = askSinks.get(wsId)
+  // Autonomo: the recommended answers, at once; the questions stay in the chat as decided
+  const auto = sink?.autonomous ? questions.map((q: { title: string; primary: string }) => `- ${q.title} → ${q.primary}`).join('\n') : undefined
+  pendingAsks.set(id, { wsId, questions, answer: auto, auto: !!auto, wake: [] })
+  sink?.show(id, questions, !!auto)
+  if (auto) sink?.answered(id, auto)
   return id
 }
 /** A branch's questions still waiting for an answer (only while its run is there to take it) */
@@ -80,7 +86,7 @@ export async function waitAsk(id: string, ms: number): Promise<string | null> {
   })
   if (p.answer === undefined) return null
   pendingAsks.delete(id)
-  return p.answer
+  return p.auto ? AUTO_ANSWER + p.answer : p.answer
 }
 /*
  * Waiting on another branch: "when feat/x is done, merge it". The turn doesn't block (a fork only starts when the turn
@@ -137,7 +143,7 @@ async function fireWatches(ws: Workspace, emit: Emit, mcpScript: string, last: {
       {
         workspaceId: w.wsId, text, notice: `${w.branch} → ${w.then}`,
         model: o?.model ?? (await listModels(false))[0]?.id ?? 'claude-opus-5-5', effort: o?.effort ?? 'medium',
-        mode: o?.mode ?? { kind: 'direct' }, fullAccess: o?.fullAccess ?? true
+        mode: o?.mode ?? { kind: 'direct' }, fullAccess: o?.fullAccess ?? true, autonomous: !!o?.autonomous
       },
       emit,
       mcpScript
@@ -149,7 +155,7 @@ async function fireWatches(ws: Workspace, emit: Emit, mcpScript: string, last: {
 /** The user answered in the chat: true when a run was waiting for it (otherwise the answer goes as a new message) */
 export function answerAsk(id: string, text: string): boolean {
   const p = pendingAsks.get(id)
-  if (!p || !askSinks.has(p.wsId)) return false
+  if (!p || p.answer !== undefined || !askSinks.has(p.wsId)) return false
   p.answer = text
   p.wake.splice(0).forEach((w) => w())
   askSinks.get(p.wsId)?.answered(id, text)
@@ -272,7 +278,7 @@ async function runNext(wsId: string) {
   // The prompts queued after it with the same settings go in the same turn: one run, each still its own message
   const group = [next]
   const same = (o: SendOptions) =>
-    o.model === next.opts.model && o.effort === next.opts.effort && o.fullAccess === next.opts.fullAccess && JSON.stringify(o.mode) === JSON.stringify(next.opts.mode) && !o.forkFrom && !o.userMessageId
+    o.model === next.opts.model && o.effort === next.opts.effort && o.fullAccess === next.opts.fullAccess && !!o.autonomous === !!next.opts.autonomous && JSON.stringify(o.mode) === JSON.stringify(next.opts.mode) && !o.forkFrom && !o.userMessageId
   while (q!.length && !next.opts.forkFrom && !next.opts.userMessageId && same(q![0].opts)) group.push(q!.shift()!)
   publishQueue(wsId)
   const opts: SendOptions =
@@ -376,14 +382,14 @@ export async function resumeCutRuns(emit: Emit, mcpScript: string): Promise<void
       await db.saveMessage(ws.id, last)
       emit({ type: 'message', workspaceId: ws.id, message: last })
     }
-    const saved = await db.getSetting<Pick<SendOptions, 'model' | 'effort' | 'mode' | 'fullAccess'>>(`opts:${ws.id}`)
+    const saved = await db.getSetting<Pick<SendOptions, 'model' | 'effort' | 'mode' | 'fullAccess' | 'autonomous'>>(`opts:${ws.id}`)
     if (!saved || !ws.sessionId) {
       emit({ type: 'workspace', workspace: await db.updateWorkspace(ws.id, { status: 'done' }) })
       continue
     }
     // A pipeline run can't be picked up mid-node: the agent continues its session directly.
     const mode = saved.mode?.kind === 'pipeline' ? ({ kind: 'direct' } as const) : saved.mode ?? { kind: 'sentient' as const }
-    void send({ workspaceId: ws.id, text: RESUME_PROMPT, model: saved.model, effort: saved.effort, mode, fullAccess: saved.fullAccess, resumeCut: true }, emit, mcpScript).catch((e) =>
+    void send({ workspaceId: ws.id, text: RESUME_PROMPT, model: saved.model, effort: saved.effort, mode, fullAccess: saved.fullAccess, autonomous: !!saved.autonomous, resumeCut: true }, emit, mcpScript).catch((e) =>
       console.warn('[resume]', ws.branch, e.message)
     )
   }
@@ -405,7 +411,7 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
   }
 
   // Remember this branch's settings: scheduled runs reuse them.
-  if (!opts.resumeCut) void db.setSetting(`opts:${ws.id}`, { model: opts.model, effort: opts.effort, mode: opts.mode, fullAccess: opts.fullAccess })
+  if (!opts.resumeCut) void db.setSetting(`opts:${ws.id}`, { model: opts.model, effort: opts.effort, mode: opts.mode, fullAccess: opts.fullAccess, autonomous: !!opts.autonomous })
   void db.setSetting('opts:last', { model: opts.model, effort: opts.effort, fullAccess: opts.fullAccess })
 
   let currentUserId: string | null = null
@@ -710,10 +716,11 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
     touch()
   })
   askSinks.set(ws.id, {
-    show: (id, questions) => {
+    autonomous: !!opts.autonomous,
+    show: (id, questions, auto) => {
       msg.blocks.push({ kind: 'ask', id, questions })
       touch()
-      alertHandler?.({ workspaceId: ws.id, kind: 'question', text: questions[0].title })
+      if (!auto) alertHandler?.({ workspaceId: ws.id, kind: 'question', text: questions[0].title })
     },
     answered: (id, text) => {
       const b = msg.blocks.find((x) => x.kind === 'ask' && x.id === id)
@@ -1443,11 +1450,11 @@ export async function decidePipeline(
   await db.saveRun(wsId, next)
   emit({ type: 'pipeline', workspaceId: wsId, state: next })
   if (next.status !== 'running') return
-  const saved = await db.getSetting<Pick<SendOptions, 'model' | 'effort' | 'fullAccess'>>(`opts:${wsId}`)
+  const saved = await db.getSetting<Pick<SendOptions, 'model' | 'effort' | 'fullAccess' | 'autonomous'>>(`opts:${wsId}`)
   const at = next.nodes.find((n) => n.id === next.current)
   const text = `${d.text}${d.note?.trim() ? `\n\n${d.note.trim()}` : ''}`
   void at
-  await send({ workspaceId: wsId, text, model: saved?.model ?? r.model ?? '', effort: saved?.effort ?? 'medium', fullAccess: saved?.fullAccess ?? false, mode: { kind: 'pipeline', pipelineId: r.pipelineId }, resumeRun: runId }, emit, mcpScript)
+  await send({ workspaceId: wsId, text, model: saved?.model ?? r.model ?? '', effort: saved?.effort ?? 'medium', fullAccess: saved?.fullAccess ?? false, autonomous: !!saved?.autonomous, mode: { kind: 'pipeline', pipelineId: r.pipelineId }, resumeRun: runId }, emit, mcpScript)
 }
 
 /** Custom agents named with @handle in a prompt. */

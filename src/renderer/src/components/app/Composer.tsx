@@ -2,7 +2,7 @@ import { PLAN_MODE } from '@shared/features'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Marquee } from './Marquee'
 import { autoformat, backspaceInList, enterInList, indentInList, toMarkdown } from '@/lib/listEditing'
-import { ArrowUp, BrainCircuit, Code, Settings, TriangleAlert, ListChecks, Palette, CalendarClock, ChevronDown, Clock, Ellipsis, Folder, Gauge, GitBranch, Mic, Plus, Shield, ShieldCheck, Square, Sunrise, Workflow, Zap } from 'lucide-react'
+import { ArrowUp, Bot, BrainCircuit, Code, Settings, TriangleAlert, ListChecks, Palette, CalendarClock, ChevronDown, Clock, Ellipsis, Folder, Gauge, GitBranch, Mic, Plus, Shield, ShieldCheck, Square, Sunrise, Workflow, Zap } from 'lucide-react'
 import { Popover } from '../affect/popover'
 import { ScheduleDialog } from './ScheduleDialog'
 import type { Attachment, ExecMode, SendOptions, Workspace } from '@shared/types'
@@ -35,7 +35,7 @@ const EFFORTS = [
   { id: 'high', label: 'High' }
 ] as const
 
-type Prefs = { model: string; effort: SendOptions['effort']; mode: ExecMode; fullAccess: boolean; planFirst?: boolean }
+type Prefs = { model: string; effort: SendOptions['effort']; mode: ExecMode; fullAccess: boolean; planFirst?: boolean; autonomous?: boolean }
 const PREFS_KEY = 'cm2.composer'
 export function loadPrefs(): Prefs {
   const defaults: Prefs = { model: MODELS[0].id, effort: 'medium', mode: { kind: 'direct' }, fullAccess: true }
@@ -234,7 +234,11 @@ export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | 
                   type: 'radio' as const,
                   checked: prefs.mode.kind === 'pipeline' && (prefs.mode as any).pipelineId === p.id,
                   onSelect: () => setPrefs({ mode: { kind: 'pipeline', pipelineId: p.id } })
-                }))
+                })),
+                {
+                  divider: true, label: t('Autonomous'), icon: <Bot size={14} />, type: 'checkbox', switch: true, keepOpen: true,
+                  checked: !!prefs.autonomous, onSelect: () => setPrefs({ autonomous: !prefs.autonomous })
+                }
               ]
   const effortItems: DropdownMenuItem[] = EFFORTS.map((e) => ({ label: t(e.label), type: 'radio' as const, checked: e.id === prefs.effort, onSelect: () => setPrefs({ effort: e.id }) }))
 
