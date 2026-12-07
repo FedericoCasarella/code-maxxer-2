@@ -17,7 +17,7 @@ export type FilesState = {
 }
 
 export type View = 'chat' | 'issues' | 'pipelines' | 'agents' | 'brain' | 'settings' | 'recon' | 'design' | 'security' | 'review' | 'automations' | 'docs' | 'database' | 'designer' | 'planner'
-export type SettingsSection = 'general' | 'providers' | 'agents' | 'skills' | 'imagegen' | 'mcp' | 'github' | 'exchange' | 'license' | 'about' | `project:${string}`
+export type SettingsSection = 'general' | 'providers' | 'agents' | 'skills' | 'imagegen' | 'connectors' | 'mcp' | 'github' | 'exchange' | 'license' | 'about' | `project:${string}`
 /** Tabs of the right drawer; more icons will join. */
 export type RightTab = 'jobs' | 'changes' | 'files' | 'scm' | 'plans' | 'learning' | 'report' | 'schedule' | 'browser' | 'terminal'
 

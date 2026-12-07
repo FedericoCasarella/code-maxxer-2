@@ -1,3 +1,4 @@
+import { forRun as connectorsForRun } from './connectors'
 import { afterPipeline as afterPipelineDocs } from './docs'
 import { existsSync } from 'node:fs'
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -581,6 +582,10 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
   // Design mode: the designer's branch also gets the image provider's MCP server (Higgsfield) and web search
   const extraMcp = designerRole ? await designerMcp(ws.id) : {}
   Object.assign(mcpConfig.mcpServers as Record<string, unknown>, extraMcp)
+  // The connectors the user added (Flowspace, Linear…): every agent gets them, minus the tools switched off
+  const conn = await connectorsForRun().catch(() => ({ servers: {}, allowed: [] as string[], disallowed: [] as string[], prompt: '' }))
+  Object.assign(mcpConfig.mcpServers as Record<string, unknown>, conn.servers)
+  if (conn.prompt) appendPrompt += '\n\n' + conn.prompt
 
   // No Claude Code on this Mac: the run goes to the installed provider instead (Codex), not to a CLI that isn't there.
   model = await usableModel(model)
@@ -633,7 +638,8 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
       '--tools', designerRole ? AGENT_TOOLS + ',WebSearch,WebFetch' : AGENT_TOOLS,
       // Per-machine bits go to the first user message so the system prompt cache is shared across workspaces.
       '--exclude-dynamic-system-prompt-sections',
-      '--allowedTools', ['mcp__cm2', ...Object.keys(extraMcp).map((k) => `mcp__${k}`), ...(designerRole ? ['WebSearch', 'WebFetch'] : [])].join(',')
+      '--allowedTools', ['mcp__cm2', ...Object.keys(extraMcp).map((k) => `mcp__${k}`), ...conn.allowed, ...(designerRole ? ['WebSearch', 'WebFetch'] : [])].join(','),
+      ...(conn.disallowed.length ? ['--disallowedTools', conn.disallowed.join(',')] : [])
     ]
     // No background tasks: a subagent or command left running in the background outlives the turn, the turn ends
     // "waiting for it" and the run stops mid-node. Subagents still run in parallel, in the foreground.

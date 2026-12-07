@@ -504,6 +504,7 @@ export type Api = {
   automations: import('./automations').AutomationsApi
   designer: import('./designer').DesignerApi
   planner: import('./planner').PlannerApi
+  connectors: import('./connectors').ConnectorsApi
   report: import('./report').ReportApi
   skills: import('./skills').SkillsApi
   security: import('./security').SecurityApi
