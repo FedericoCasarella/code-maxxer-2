@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Pencil, ChevronDown, FileText, GitBranch, History, Image as ImageIcon, MessageSquare, Rocket } from 'lucide-react'
+import { ArrowLeft, Pencil, ChevronDown, FileText, GitBranch, History, Image as ImageIcon, LogIn, MessageSquare, Rocket } from 'lucide-react'
 import type { DesignBoard, DesignEvent, DesignFeature, DesignStatus, ImageGenState, ImageProvider } from '@shared/designer'
 import { actions, useStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
@@ -70,12 +70,6 @@ export function DesignFeaturePage({ id }: { id: string }) {
       off()
     }
   }, [id])
-  // The feature's provider isn't connected but another one is: that one
-  useEffect(() => {
-    if (!f || !gen || gen[f.provider].ready) return
-    const other = PROVIDERS.find((p) => gen[p.id].ready)
-    if (other) void window.cm.designer.update(f.id, { provider: other.id })
-  }, [f?.provider, gen])
   // The designer's chat: its messages load without leaving this page
   useEffect(() => {
     if (f?.workspaceId) void actions.selectWorkspace(f.workspaceId, true)
@@ -160,14 +154,25 @@ export function DesignFeaturePage({ id }: { id: string }) {
                   designer={{
                     heading: t('What do you want to build?'),
                     controls: <ProviderPick f={f} />,
+                    // The picked provider can't generate: say so in the chat, with the one action that fixes it
                     blocked:
-                      gen && !PROVIDERS.some((p) => gen[p.id].ready)
-                        ? {
-                            title: t('No image generator connected'),
-                            text: t('Connect one in Settings → Image generation to start designing.'),
-                            action: { label: t('Open settings'), onClick: () => actions.openSettings('imagegen') }
-                          }
-                        : null
+                      !gen || gen[f.provider].ready
+                        ? null
+                        : f.provider === 'higgsfield'
+                          ? {
+                              title: t('Higgsfield is not connected'),
+                              text: t('Its sign-in expired or was never done: sign in to generate the previews with Higgsfield.'),
+                              action: {
+                                label: t('Sign in'),
+                                icon: <LogIn size={13} />,
+                                onClick: () => void window.cm.designer.higgsfieldConnect().then(setGen)
+                              }
+                            }
+                          : {
+                              title: t('GPT is not connected'),
+                              text: t('Connect it in Settings → Image generation to generate the previews.'),
+                              action: { label: t('Open settings'), onClick: () => actions.openSettings('imagegen') }
+                            }
                   }}
                 />
               </div>

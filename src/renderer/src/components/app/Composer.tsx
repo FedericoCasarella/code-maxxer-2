@@ -70,7 +70,7 @@ function readDraft(wsId: string | undefined): Draft {
 }
 
 /** Design mode's chat: the same prompt with a heading, its own controls (the image provider) and a block when it can't run. */
-export type DesignerComposer = { heading: string; controls: ReactNode; /** Plan mode's planner chat: the mode switch shows Plan */ mode?: 'plan'; blocked?: { title: string; text: string; action: { label: string; onClick: () => void } } | null }
+export type DesignerComposer = { heading: string; controls: ReactNode; /** Plan mode's planner chat: the mode switch shows Plan */ mode?: 'plan'; blocked?: { title: string; text: string; action: { label: string; icon?: ReactNode; onClick: () => void } } | null }
 
 export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | null; autoFocus?: boolean; onSent?: (wsId: string) => void; designer?: DesignerComposer }) {
   const pipelines = useStore((s) => s.pipelines)
@@ -251,7 +251,7 @@ export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | 
           <CardHeader icon={<TriangleAlert size={15} className="text-warn" />} title={designer.blocked.title} description={designer.blocked.text} />
           <CardFooter>
             <span className="ms-auto flex">
-              <Button size="sm" iconRight={<Settings size={13} />} onClick={designer.blocked.action.onClick}>
+              <Button size="sm" iconRight={designer.blocked.action.icon ?? <Settings size={13} />} onClick={designer.blocked.action.onClick}>
                 {designer.blocked.action.label}
               </Button>
             </span>
