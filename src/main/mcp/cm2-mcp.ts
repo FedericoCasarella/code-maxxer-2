@@ -890,6 +890,8 @@ async function call(name: string, a: any): Promise<string> {
       const until = Date.now() + 60 * 60_000
       while (Date.now() < until) {
         const r = await app('ask_wait', { id })
+        if (r?.startsWith('__AUTO__\n'))
+          return `Autonomous mode is on: the user is not asked, your recommended answers stand:\n${r.slice(9)}\n\nCarry on with the work using these answers, and list these decisions in your final message.`
         if (r !== '__WAIT__') return r ? `The user answered:\n${r}\n\nCarry on with the work using these answers.` : 'The run ended before an answer.'
       }
       return 'No answer after an hour: go on with your recommended answers and say so in your final message.'

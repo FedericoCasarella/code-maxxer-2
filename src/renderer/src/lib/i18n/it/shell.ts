@@ -112,6 +112,7 @@ export default {
   "Accept edits": "Accetta modifiche",
   "Edits files, asks before risky commands": "Modifica i file, chiede prima dei comandi rischiosi",
   "Sentient": "Senziente",
+  "Autonomous": "Autonomo",
   "Decides on its own: acts itself or starts a pipeline": "Decide da solo: agisce o avvia una pipeline",
   "Direct": "Diretto",
   "The model acts on the files itself": "Il modello lavora direttamente sui file",
