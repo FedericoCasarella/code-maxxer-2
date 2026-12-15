@@ -8,6 +8,7 @@ import * as learning from './learning'
 import * as security from './security'
 import * as orch from './orchestrator'
 import { listModels } from './models'
+import { isExecBranch } from './planExecution'
 
 /**
  * Exchange: code-maxxer on Telegram (like code-maxxer's bot, rebuilt for this app).
@@ -64,6 +65,12 @@ function send(html: string, buttons?: Button[][], event?: keyof ExchangeEvents) 
       await new Promise((r) => setTimeout(r, 350))
     })
     .catch((e) => (state.lastError = (e as Error).message))
+}
+
+/** Whether a message of this kind reaches the chat now (Exchange on, a chat set, the kind not turned off) */
+async function delivers(event: keyof ExchangeEvents): Promise<boolean> {
+  const s = await stored()
+  return !!(s.enabled && tokenOf(s) && s.chatId && s.events[event])
 }
 
 // ─── Settings (IPC) ──────────────────────────────────────────────────
@@ -153,14 +160,14 @@ async function handleEvent(e: EngineEvent) {
   // A question asked mid-run (the run waits for it): to Telegram right away, not at the end of the turn
   if (e.type === 'message' && e.message.role === 'assistant' && !e.message.done) {
     const ask = e.message.blocks.find((b): b is Extract<typeof b, { kind: 'ask' }> => b.kind === 'ask' && !b.answer)
-    if (ask && once(`ask:${ask.id}`)) startQuestions(e.workspaceId, ask.id, (await where(e.workspaceId)).label, ask.questions)
+    if (ask && !ask.secret && once(`ask:${ask.id}`)) await startQuestions(e.workspaceId, ask.id, (await where(e.workspaceId)).label, ask.questions)
     return
   }
   if (e.type === 'message' && e.message.role === 'assistant' && e.message.done && once(`msg:${e.message.id}`)) {
     const m = e.message
     const { label } = await where(e.workspaceId)
     const ask = m.blocks.find((b): b is Extract<typeof b, { kind: 'ask' }> => b.kind === 'ask' && !b.answer)
-    if (ask) return once(`ask:${ask.id}`) ? startQuestions(e.workspaceId, ask.id, label, ask.questions) : undefined
+    if (ask) return !ask.secret && once(`ask:${ask.id}`) ? startQuestions(e.workspaceId, ask.id, label, ask.questions) : undefined
     if (m.blocks.some((b) => b.kind === 'plan')) return // the plan event sends its own card
     const text = textOf(m)
     if (mirror.delete(e.workspaceId)) {
@@ -239,15 +246,44 @@ function sendPlan(p: Plan, label: string) {
 
 type Q = { id: string; title: string; detail?: string; primary: string; secondary: string }
 type Asking = { wsId: string; blockId: string; label: string; questions: Q[]; idx: number; answers: string[] }
-let asking: Asking | null = null
+/** The questions waiting on Telegram, oldest first: the first one is the one on screen */
+const queue: Asking[] = []
 const LET_AGENT = 'You decide (the user left the choice to you)'
 
-function startQuestions(wsId: string, blockId: string, label: string, questions: Q[]) {
-  asking = { wsId, blockId, label, questions, idx: 0, answers: [] }
-  askCurrent()
+/** Still waiting for an answer: the run holds on it, or it is the last thing said in its chat and nobody answered */
+async function stillOpen(a: Asking): Promise<boolean> {
+  if (orch.openAsks(a.wsId).some((x) => x.id === a.blockId)) return true
+  const last = (await db.messages(a.wsId)).at(-1)
+  return !!last && last.role === 'assistant' && last.blocks.some((b) => b.kind === 'ask' && b.id === a.blockId && !b.answer)
+}
+
+/** The question on screen, if it still waits: one answered in the app, or left behind by its run, is dropped */
+async function current(): Promise<Asking | null> {
+  while (queue.length) {
+    if (await stillOpen(queue[0])) return queue[0]
+    queue.shift()
+    if (queue.length && (await stillOpen(queue[0]))) surface()
+  }
+  return null
+}
+
+async function startQuestions(wsId: string, blockId: string, label: string, questions: Q[]) {
+  // A question that does not reach the chat is not waited for here: the next text written is not its answer.
+  // A plan's execution asks nobody: its questions stay in its own chat
+  if (!(await delivers('questions')) || (await isExecBranch(wsId))) return
+  queue.push({ wsId, blockId, label, questions, idx: 0, answers: [] })
+  if (queue.length === 1) askCurrent()
+}
+let shown = ''
+/** The first question goes on screen, once */
+function surface() {
+  const a = queue[0]
+  if (a && shown !== `${a.blockId}:${a.idx}`) askCurrent()
 }
 function askCurrent() {
+  const asking = queue[0]
   if (!asking) return
+  shown = `${asking.blockId}:${asking.idx}`
   const q = asking.questions[asking.idx]
   const n = asking.questions.length
   send(
@@ -257,19 +293,20 @@ function askCurrent() {
   )
 }
 async function answer(text: string) {
-  if (!asking) return
-  const a = asking
+  const a = await current()
+  if (!a) return
   a.answers[a.idx] = text
   if (a.idx + 1 < a.questions.length) {
     a.idx++
     return askCurrent()
   }
-  asking = null
+  queue.shift()
   const lines = a.questions.map((q, i) => `- ${q.title} → ${a.answers[i]}`)
   mirror.add(a.wsId)
   // The run is still waiting on them: it goes on with the answers. Otherwise they go as a new message.
   if (!orch.answerAsk(a.blockId, lines.join('\n'))) await sendToChat(a.wsId, lines.join('\n'))
   send(`Answers sent to <b>${esc(a.label)}</b>: the agent goes on. I'll send its reply here.`)
+  if (await current()) surface()
 }
 
 // ─── In: messages to a project's chat ───────────────────────────────
@@ -298,7 +335,7 @@ async function mainChat(projectId: string): Promise<Workspace | null> {
 const waiting = new Map<string, string>()
 let seq = 0
 async function routeText(text: string) {
-  if (asking) return answer(text)
+  if (await current()) return answer(text)
   const projects = await db.projects()
   if (!projects.length) return send('No project yet: add one in the app first.')
   if (projects.length === 1) return toProject(projects[0].id, text)
@@ -339,6 +376,7 @@ async function onCallback(data: string): Promise<string> {
   }
   const qa = data.match(/^qa:(.+):(\d+):([psx])$/)
   if (qa) {
+    const asking = await current()
     if (!asking || !asking.blockId.endsWith(qa[1]) || asking.idx !== Number(qa[2])) return 'Already answered'
     const q = asking.questions[asking.idx]
     const pick = qa[3] === 'p' ? q.primary : qa[3] === 's' ? q.secondary : LET_AGENT

@@ -2,7 +2,7 @@ import { PLAN_MODE } from '@shared/features'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Marquee } from './Marquee'
 import { autoformat, backspaceInList, enterInList, indentInList, toMarkdown } from '@/lib/listEditing'
-import { ArrowUp, BrainCircuit, Code, Settings, TriangleAlert, ListChecks, Palette, CalendarClock, ChevronDown, Clock, Ellipsis, Folder, Gauge, GitBranch, Mic, Plus, Shield, ShieldCheck, Square, Sunrise, Workflow, Zap } from 'lucide-react'
+import { ArrowUp, BrainCircuit, Code, Settings, TriangleAlert, ListChecks, Palette, CalendarClock, ChevronDown, Clock, Ellipsis, Folder, Gauge, GitBranch, MessageSquarePlus, Mic, Plus, Shield, ShieldCheck, Square, Sunrise, Workflow, Zap } from 'lucide-react'
 import { Popover } from '../affect/popover'
 import { ScheduleDialog } from './ScheduleDialog'
 import type { Attachment, ExecMode, SendOptions, Workspace } from '@shared/types'
@@ -169,6 +169,22 @@ export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | 
     pendingCaret.current = f.caret
     setText(f.value)
   }
+  /**
+   * A list edit typed by the browser itself: only the changed part is replaced, as if typed. The field scrolls to the
+   * caret (a new item past the bottom stays in view) and Undo takes it back; if the browser refuses, the plain way.
+   */
+  const applyTyped = (el: HTMLTextAreaElement, f: { value: string; caret: number }) => {
+    const old = el.value
+    let p = 0
+    while (p < old.length && p < f.value.length && old[p] === f.value[p]) p++
+    let q = 0
+    while (q < old.length - p && q < f.value.length - p && old[old.length - 1 - q] === f.value[f.value.length - 1 - q]) q++
+    const insert = f.value.slice(p, f.value.length - q)
+    el.setSelectionRange(p, old.length - q)
+    const ok = insert ? document.execCommand('insertText', false, insert) : document.execCommand('delete')
+    if (!ok || el.value !== f.value) return apply(f)
+    el.setSelectionRange(f.caret, f.caret)
+  }
   useLayoutEffect(() => {
     if (pendingCaret.current !== null && ta.current) {
       ta.current.setSelectionRange(pendingCaret.current, pendingCaret.current)
@@ -189,7 +205,7 @@ export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | 
   }
 
   const canSend = !!ws && (!!text.trim() || att.attachments.length > 0 || picks.length > 0) && att.ready && !dict.active && !designer?.blocked
-  const submit = () => {
+  const submit = (aside = false) => {
     if (!ws || !canSend) return
     const body =
       (text.trim() || (picks.length && !att.attachments.length ? 'Look at these elements.' : att.attachments.length === 1 ? 'See the attached file.' : 'See the attached files.')) + picksText(picks)
@@ -197,7 +213,7 @@ export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | 
     // The designer agent always acts directly, never plans first
     // Plan isn't available yet: never plan first
     const how = designer ? { ...prefs, mode: { kind: 'direct' as const }, planFirst: false } : { ...prefs, planFirst: false }
-    void window.cm.send({ workspaceId: ws.id, text: toMarkdown(body), ...how, ...(att.attachments.length ? { attachments: att.attachments } : {}) })
+    void window.cm.send({ workspaceId: ws.id, text: toMarkdown(body), ...how, ...(att.attachments.length ? { attachments: att.attachments } : {}), ...(aside ? { aside: true } : {}) })
     window.dispatchEvent(new CustomEvent('cm-sent', { detail: ws.id }))
     setText('')
     att.clear()
@@ -301,6 +317,7 @@ export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | 
           onChange={(e) => {
             const el = e.currentTarget
             const f = autoformat(el.value, el.selectionStart)
+            // Inside the input event itself: through the state (a typed edit here would be undone by React)
             if (f) apply(f)
             else setText(el.value)
           }}
@@ -321,7 +338,7 @@ export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | 
               const f = enterInList(el.value, caret)
               if (f) {
                 e.preventDefault()
-                return apply(f)
+                return applyTyped(el, f)
               }
               if (!e.shiftKey) {
                 e.preventDefault()
@@ -333,14 +350,14 @@ export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | 
               const f = backspaceInList(el.value, caret)
               if (f) {
                 e.preventDefault()
-                apply(f)
+                applyTyped(el, f)
               }
             }
             if (e.key === 'Tab' && collapsed) {
               const f = indentInList(el.value, caret, e.shiftKey)
               if (f) {
                 e.preventDefault()
-                apply(f)
+                applyTyped(el, f)
               }
             }
           }}
@@ -460,7 +477,7 @@ export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | 
             ) : (
               <button
                 ref={sendBtn}
-                onClick={submit}
+                onClick={() => submit()}
                 onContextMenu={(e) => {
                   // Right-click: quick commands (send now, schedule…).
                   e.preventDefault()
@@ -525,6 +542,9 @@ export function Composer({ ws, autoFocus, onSent, designer }: { ws: Workspace | 
       <Popover open={sendMenu} onClose={() => setSendMenu(false)} anchor={sendBtn} side="top" align="end" width={240} offset={8} unstyled>
         <div className="cm-in rounded-xl border border-line-strong bg-raised p-1 shadow-2xl" role="menu">
           <MenuRow icon={<ArrowUp size={14} />} label={t('Send now')} kbd="↵" disabled={!text.trim()} onClick={() => (setSendMenu(false), submit())} />
+          {running && (
+            <MenuRow icon={<MessageSquarePlus size={14} />} label={t('Send without interrupting')} disabled={!text.trim()} onClick={() => (setSendMenu(false), submit(true))} />
+          )}
           <div className="my-1 h-px bg-line" />
           <MenuRow icon={<CalendarClock size={14} />} label={t('Schedule…')} disabled={!text.trim()} onClick={() => (setSendMenu(false), setScheduleOpen(true))} />
           <MenuRow icon={<Clock size={14} />} label={t('In 1 hour')} disabled={!text.trim()} onClick={() => (setSendMenu(false), void scheduleAt(Date.now() + 3_600_000))} />

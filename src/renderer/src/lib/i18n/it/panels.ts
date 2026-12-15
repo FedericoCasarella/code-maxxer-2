@@ -159,6 +159,7 @@ export default {
   'View Log': 'Vedi log',
   'First prompt': 'Primo prompt',
   'Copied': 'Copiato',
+  'Copy code': 'Copia il codice',
   'Copy': 'Copia',
   'Latest turns': 'Ultimi turni',
   'Account': 'Account',

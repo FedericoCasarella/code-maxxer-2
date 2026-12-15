@@ -157,8 +157,8 @@ const DoneIcon = () => (
 
 /** The same tray and card holding a note instead of decisions: a colored heading with its icon, the text in the card. */
 export function NoteTray({
-  icon, label, color, children, footer, className, collapsed, onToggle
-}: { icon: ReactNode; label: string; color: string; children?: ReactNode; footer?: ReactNode; className?: string; collapsed?: boolean; onToggle?: () => void }) {
+  icon, label, color, children, footer, tray, className, collapsed, onToggle
+}: { icon: ReactNode; label: string; color: string; children?: ReactNode; footer?: ReactNode; /** Buttons on the tray under the card */ tray?: ReactNode; className?: string; collapsed?: boolean; onToggle?: () => void }) {
   return (
     <>
       <style href="ui-decision-inbox" precedence="default">
@@ -188,6 +188,7 @@ export function NoteTray({
             </div>
           </div>
         )}
+        {!collapsed && tray && <div className="ui-di__tray-foot" style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 6, padding: "6px 2px 0" }}>{tray}</div>}
       </section>
     </>
   );

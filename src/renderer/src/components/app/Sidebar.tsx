@@ -651,7 +651,8 @@ export function RemoveProjectDialog({ project, mode, worktrees, onClose }: { pro
             {t("branches. Uncommitted changes inside those worktrees are lost. This can't be undone.")}
           </p>
           <p className="mt-2">
-            {t('The repository at')} <span className="font-mono text-ink">{project.path}</span> {t('itself is not touched.')}
+            {t('The folder')} <span className="font-mono text-ink">{project.path}</span> {t('is deleted from the disk too, with its git repository and every change not pushed.')}{' '}
+            <b className="text-ink">{t("It can't be recovered.")}</b>
           </p>
           {remote ? (
             <p className="mt-2">

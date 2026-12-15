@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { AlignLeft, CalendarClock, Check, ChevronRight, CircleDot, Clock, Copy, FolderGit2, GitBranch, ListFilter, MoreHorizontal, Pause, Pencil, Play, Plus, RefreshCw, Search, Timer, Trash2, X, Zap } from 'lucide-react'
+import { AlignLeft, CalendarClock, ChevronRight, CircleDot, Clock, FolderGit2, GitBranch, ListFilter, MoreHorizontal, Pause, Pencil, Play, Plus, RefreshCw, Search, Timer, Trash2, X, Zap } from 'lucide-react'
 import { TEMPLATES, type Automation, type AutomationDraft, type AutomationRun, type RunStatus, type Step } from '@shared/automations'
 import type { Project } from '@shared/types'
 import { useStore } from '@/lib/store'
@@ -11,6 +11,7 @@ import { StatCard } from '../../affect/stat-card'
 import { toast } from '../../affect/toaster'
 import { Button } from '../../affect/button'
 import { IconButton } from '../../affect/icon-button'
+import { CopyButton } from '../CopyButton'
 import { DropdownMenu } from '../../affect/dropdown-menu'
 import { EmptyState } from '../../affect/empty-state'
 import { ListTable, period } from '../../affect/list-table'
@@ -446,7 +447,7 @@ function Detail({ a, project, runs, onOpenRun, daily }: { a: Automation; project
       <div className="mt-5 grid grid-cols-[minmax(0,1fr)_300px] items-start gap-4">
         <div className="flex min-w-0 flex-col gap-4">
           {daily}
-          <Panel title={lead ? t('Prompt') : t('Steps')} action={lead && <CopyButton text={lead.text} />}>
+          <Panel title={lead ? t('Prompt') : t('Steps')} action={lead && <CopyButton text={lead.text} label={t('Copy prompt')} />}>
             {lead && <p className="selectable whitespace-pre-wrap font-mono text-[12.5px] leading-5 text-ink/90">{lead.text}</p>}
             {others.length > 0 && (
               <ol className={cn('flex flex-col gap-1.5', lead && 'mt-3 border-t border-line pt-3')}>
@@ -530,22 +531,6 @@ function stepText(st: Step, pipelines: { id: string; name: string }[]): string {
   if (st.kind === 'pipeline') return [pipelines.find((p) => p.id === st.pipelineId)?.name ?? t('Missing pipeline'), st.text].filter(Boolean).join(' · ')
   if (st.kind === 'pr_comment') return st.text.trim() || t('The previous step’s output')
   return st.text
-}
-
-function CopyButton({ text }: { text: string }) {
-  const [done, setDone] = useState(false)
-  return (
-    <IconButton
-      size="sm"
-      icon={done ? <Check size={13} /> : <Copy size={13} />}
-      label={done ? t('Copied') : t('Copy prompt')}
-      onClick={() => {
-        void navigator.clipboard.writeText(text)
-        setDone(true)
-        setTimeout(() => setDone(false), 1400)
-      }}
-    />
-  )
 }
 
 function Facts({ rows }: { rows: [string, ReactNode][] }) {

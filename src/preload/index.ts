@@ -111,6 +111,13 @@ const api: Omit<Api, 'recon' | 'scm' | 'design' | 'learning' | 'brainAll' | 'aut
   dropFiles: (id, dir, paths) => ipcRenderer.invoke('files:drop', id, dir, paths),
   fileOp: (id, op) => ipcRenderer.invoke('files:op', id, op),
   answerAsk: (id, text) => ipcRenderer.invoke('ask:answer', id, text),
+  secrets: {
+    list: (projectId) => ipcRenderer.invoke('secrets:list', projectId),
+    set: (projectId, name, value) => ipcRenderer.invoke('secrets:set', projectId, name, value),
+    delete: (projectId, name) => ipcRenderer.invoke('secrets:delete', projectId, name),
+    answer: (askId, value) => ipcRenderer.invoke('secrets:answer', askId, value)
+  },
+  answerLink: (askId, allow) => ipcRenderer.invoke('projects:linkAnswer', askId, allow),
   dbOk: () => ipcRenderer.invoke('db:ok'),
   watchState: (id) => ipcRenderer.invoke('watch:state', id),
   cancelWatch: (id) => ipcRenderer.invoke('watch:cancel', id),
@@ -162,14 +169,14 @@ const automations = Object.fromEntries(
 ) as unknown as AutomationsApi
 
 const planner = Object.fromEntries(
-  ['list', 'create', 'update', 'remove', 'get', 'saveBrief', 'review', 'confirm', 'comments', 'resolveComment', 'addComment', 'reanalyzeComment', 'applyComment', 'versions', 'gantt', 'saveNodeDoc', 'approveNode'].map((m) => [m, (...a: unknown[]) => ipcRenderer.invoke(`planner:${m}`, ...a)])
+  ['list', 'create', 'update', 'remove', 'get', 'saveBrief', 'review', 'confirm', 'comments', 'resolveComment', 'addComment', 'reanalyzeComment', 'replyComment', 'deleteComment', 'applyComment', 'versions', 'changes', 'decideChange', 'gantt', 'saveNodeDoc', 'approveNode', 'execution', 'startExecution', 'execDetail'].map((m) => [m, (...a: unknown[]) => ipcRenderer.invoke(`planner:${m}`, ...a)])
 )
 const designer = Object.fromEntries(
   ['list', 'create', 'update', 'remove', 'board', 'moveStack', 'updateShot', 'timeline', 'develop', 'imageGen', 'saveImageGen', 'higgsfieldConnect', 'higgsfieldDisconnect'].map((m) => [m, (...a: unknown[]) => ipcRenderer.invoke(`designer:${m}`, ...a)])
 )
 
 const brainAll = Object.fromEntries(
-  ['state', 'decideRule', 'setRuleStatus', 'removeRule', 'decideAgent', 'sweep'].map((m) => [m, (...a: unknown[]) => ipcRenderer.invoke(`brainAll:${m}`, ...a)])
+  ['state', 'decideRule', 'setRuleStatus', 'removeRule', 'decideAgent', 'sweep', 'guide', 'saveGuide', 'learnGuide', 'answerGuide'].map((m) => [m, (...a: unknown[]) => ipcRenderer.invoke(`brainAll:${m}`, ...a)])
 )
 const learning = Object.fromEntries(
   ['state', 'setEnabled', 'decide', 'custom', 'setStatus', 'remove', 'retry', 'undoTweak'].map((m) => [m, (...a: unknown[]) => ipcRenderer.invoke(`learning:${m}`, ...a)])

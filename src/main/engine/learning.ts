@@ -13,7 +13,8 @@ import { loopReviews } from './loops'
  *  2. reflection: a small model reads the run, the user's next words and the active lessons, and
  *     proposes at most a few lessons, plus which active ones were confirmed or broken;
  *  3. consolidation: the user keeps or discards proposed lessons; kept ones go into every run's
- *     system prompt; lessons broken more often than confirmed retire on their own.
+ *     system prompt and only the user retires them; the agent's technical notes retire on their own
+ *     when they are broken more often than confirmed.
  */
 
 export const LEARNING_SCHEMA = `
@@ -45,8 +46,6 @@ update learning_lessons set kind='know' where auto and kind <> 'know';
 `
 
 const key = (projectId: string) => `learn:project:${projectId}`
-/** Lessons that go into the prompt: few, so the context stays light (and the same across runs, so it caches). */
-const MAX_RULES = 8
 /** Runs that must confirm a proposed lesson before it's used without the user's ok. */
 const AUTO_KEEP = 2
 
@@ -94,24 +93,30 @@ export async function learningState(projectId: string): Promise<LearningState> {
   return { projectId, enabled: await isEnabled(projectId), cycles, lessons: lessons.filter((s) => s.status === 'active' || s.status === 'retired'), loops: await loopReviews(projectId) }
 }
 
-/** For the system prompt of every run in the project: the kept lessons, best first. */
+/**
+ * For the system prompt of every run in the project, pipelines included: every lesson the user kept, best first.
+ * The agent's own technical notes are many: they stay out of the context, behind the search tool.
+ */
 export async function lessonsRule(projectId: string): Promise<string> {
   if (!(await isEnabled(projectId))) return ''
   const r = await pool.query(
-    `select title, kind, situation from learning_lessons where project_id=$1 and status='active'
-     order by confirmations - violations desc, created_at limit $2`,
-    [projectId, MAX_RULES]
+    `select title, kind, situation, auto from learning_lessons where project_id=$1 and status='active'
+     order by confirmations - violations desc, created_at`,
+    [projectId]
   )
-  const total = Number((await pool.query(`select count(*) from learning_lessons where project_id=$1 and status='active'`, [projectId])).rows[0].count)
-  if (!total) return ''
-  // Only the strongest few as one-liners: the rest stays out of the context, behind the search tool.
-  return (
-    'LESSONS LEARNED in this project from earlier runs (the user approved them; follow them):\n' +
-    r.rows.map((x) => `- ${KIND_WORD[x.kind as LessonKind] ?? ''}${x.title}${x.situation ? ` (when ${x.situation})` : ''}`).join('\n') +
-    `\n${total > r.rows.length ? `${total - r.rows.length} more lessons are stored. ` : ''}` +
-    'Before starting a task, call mcp__cm2__lessons_search with a few words about what you are about to do (area, file, kind of change) ' +
-    'to find lessons from similar past work, and follow the ones that apply.'
-  )
+  const kept = r.rows.filter((x) => !x.auto)
+  const notes = r.rows.length - kept.length
+  return [
+    kept.length &&
+      'LESSONS LEARNED in this project from earlier runs (the user approved them). They hold for the whole work: follow every one that applies, ' +
+        'check your work against them before you say it is done, and put the ones that apply in the brief of each subagent (it does not see this list):\n' +
+        kept.map((x) => `- ${KIND_WORD[x.kind as LessonKind] ?? ''}${x.title}${x.situation ? ` (when ${x.situation})` : ''}`).join('\n'),
+    notes &&
+      `TECHNICAL NOTES from earlier runs: ${notes} stored. Before starting a task, call mcp__cm2__lessons_search with a few words about what you are about to do ` +
+        '(area, file, kind of change) and follow the ones that apply.'
+  ]
+    .filter(Boolean)
+    .join('\n\n')
 }
 
 /**
@@ -302,7 +307,7 @@ export async function afterRun(ws: Workspace, msg: Extract<Message, { role: 'ass
     if (violated.length) {
       await pool.query('update learning_lessons set violations=violations+1 where id = any($1)', [violated])
       // Proved wrong more often than right: out of the prompt.
-      await pool.query(`update learning_lessons set status='retired' where id = any($1) and status='active' and violations >= 2 and violations > confirmations`, [violated])
+      await pool.query(`update learning_lessons set status='retired' where id = any($1) and status='active' and auto and violations >= 2 and violations > confirmations`, [violated])
     }
     // Nothing waits for ever: a proposed lesson that two later runs have gone by decides itself,
     // in use when confirmed more than contradicted, dropped otherwise.

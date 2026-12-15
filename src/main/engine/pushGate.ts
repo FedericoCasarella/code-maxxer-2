@@ -101,8 +101,13 @@ async function describe(ws: string, a: { remote?: string; url?: string; refs?: s
   }
 }
 
+/** Branches whose pushes the user allowed up front (the plan's execution: the agent pushes and merges by itself) */
+let preAllowed: (ws: string) => Promise<boolean> = async () => false
+export const setPreAllowed = (f: (ws: string) => Promise<boolean>) => void (preAllowed = f)
+
 export function registerPushGate(emit: (e: EngineEvent) => void) {
   registerAppAction('push_request', async (ws, a) => {
+    if (await preAllowed(ws).catch(() => false)) return { text: 'allow' }
     const g = grants.get(ws)
     if (g && (g.scope === 'always' || (g.until ?? 0) > Date.now())) return { text: 'allow' }
     if (g) grants.delete(ws)

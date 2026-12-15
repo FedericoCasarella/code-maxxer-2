@@ -1,5 +1,7 @@
 "use client";
 
+import { Marquee } from "../app/Marquee";
+import { t as tr } from "@/lib/i18n";
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 /*
@@ -33,6 +35,14 @@ export type PlanStep = {
   cost?: number;
   /** What it was planned to cost – the plan's total shows next to the spend */
   planCost?: number;
+  /** code-maxxer: a small mark inside the bar, at its end – e.g. a check once it is approved */
+  mark?: ReactNode;
+  /** code-maxxer: a row in a tree – an open parent, one of its children, or its last child (for the branch lines) */
+  tree?: "parent" | "child" | "last";
+  /** code-maxxer: success tints the row's bars green – e.g. once it is approved */
+  tone?: "success";
+  /** code-maxxer: the row is on its way out (its group folding up) – it can animate away */
+  leaving?: boolean;
 };
 
 export type PlanVsActualProps = {
@@ -51,6 +61,10 @@ export type PlanVsActualProps = {
   onSelect?: (id: string) => void;
   /** code-maxxer: the step shown as picked */
   selected?: string | null;
+  /** code-maxxer: what the pill on the right says, in place of on plan / late / early */
+  verdict?: { content: ReactNode; state: "on" | "late" | "early" };
+  /** code-maxxer: one more key, for the rows with tone "success" (e.g. "Approved") */
+  successLabel?: string;
 };
 
 type Status = "waiting" | "running" | "done";
@@ -245,28 +259,35 @@ const Row = memo(function Row({ p, now, wait, range, track, focused, lit, format
       data-focus={focused ? "" : undefined}
       data-selected={selected ? "" : undefined}
       data-clickable={onSelect ? "" : undefined}
+      data-id={step.id}
+      data-tree={step.tree}
+      data-tone={step.tone}
+      data-leaving={step.leaving ? "" : undefined}
       onClick={onSelect ? () => onSelect(id) : undefined}
       onKeyDown={onSelect ? (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onSelect(id)) : undefined}
       onPointerEnter={() => setFocus(() => id)}
       onPointerLeave={() => setFocus((f) => (f === id ? null : f))}
       onFocus={() => setFocus(() => id)}
       onBlur={() => setFocus((f) => (f === id ? null : f))}
-      aria-label={`${step.title}: ${status === "done" ? `took ${formatTime(took)}, planned ${formatTime(planned)}` : status === "running" ? `running for ${formatTime(took)} of ${formatTime(planned)} planned` : `starts in about ${formatTime(wait * 1000)}`}${step.cost !== undefined ? `, ${formatCost(step.cost)}` : ""}`}
+      aria-label={`${step.title}: ${status === "done" ? tr("took {took}, planned {plan}", { took: formatTime(took), plan: formatTime(planned) }) : status === "running" ? tr("running for {took} of {plan} planned", { took: formatTime(took), plan: formatTime(planned) }) : tr("starts in about {time}", { time: formatTime(wait * 1000) })}${step.cost !== undefined ? `, ${formatCost(step.cost)}` : ""}`}
     >
       <span className="ui-pvac__name">
         <span className="ui-pvac__state" data-status={status}>
           <StateIcon status={status} />
         </span>
         {step.icon && <span className="ui-pvac__icon">{step.icon}</span>}
-        <span className="ui-pvac__label" dir="auto" title={step.title}>
-          {step.title}
+        <span className="ui-pvac__label" dir="auto">
+          {/* code-maxxer: a long title scrolls on hover instead of an ellipsis */}
+          <Marquee className="min-w-0 flex-1" hoverTarget=".ui-pvac__row">{step.title}</Marquee>
         </span>
       </span>
 
       <span className="ui-pvac__track">
         {status === "waiting" ? (
           // Where it will run now – it moves when the steps before it run over
-          <span className="ui-pvac__bar" data-kind="forecast" style={at(p.as, p.ae)} />
+          <span className="ui-pvac__bar" data-kind="forecast" style={at(p.as, p.ae)}>
+            {step.mark && <span className="ui-pvac__bar-mark">{step.mark}</span>}
+          </span>
         ) : (
           <>
             {/* Running within plan: what's left of it, so its expected end is visible */}
@@ -306,11 +327,11 @@ function sameRow(a: RowProps, b: RowProps) {
     a.now === b.now && a.wait === b.wait && a.range === b.range && a.track === b.track && a.focused === b.focused && a.lit === b.lit &&
     a.formatTime === b.formatTime && a.formatCost === b.formatCost &&
     x.status === y.status && x.as === y.as && x.ae === y.ae && x.ps === y.ps && x.pe === y.pe &&
-    x.step.id === y.step.id && x.step.title === y.step.title && x.step.icon === y.step.icon && x.step.cost === y.step.cost && x.step.plan === y.step.plan
+    x.step.id === y.step.id && x.step.title === y.step.title && x.step.icon === y.step.icon && x.step.cost === y.step.cost && x.step.plan === y.step.plan && x.step.mark === y.step.mark && x.step.tree === y.step.tree && x.step.tone === y.step.tone && x.step.leaving === y.step.leaving
   );
 }
 
-export function PlanVsActual({ steps: given, now: givenNow, task, formatTime = clock, formatCost = dollars, title = "Plan vs actual", className, onSelect, selected }: PlanVsActualProps) {
+export function PlanVsActual({ steps: given, now: givenNow, task, formatTime = clock, formatCost = dollars, title = tr("Plan vs actual"), className, onSelect, selected, verdict: given_verdict, successLabel }: PlanVsActualProps) {
   const label = useId();
   const [focus, setFocus] = useState<string | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -373,7 +394,7 @@ export function PlanVsActual({ steps: given, now: givenNow, task, formatTime = c
 
   const state = Math.abs(late) < SLACK ? "on" : late > 0 ? "late" : "early";
   // Once it's through: how late or early it finished
-  const verdict = Math.abs(late) < SLACK ? "On plan" : late > 0 ? `${delta(late)} ${finished ? "late" : "behind"}` : `${delta(late).slice(1)} ${finished ? "early" : "ahead"}`;
+  const verdict = Math.abs(late) < SLACK ? tr("On plan") : late > 0 ? tr(finished ? "{d} late" : "{d} behind", { d: delta(late) }) : tr(finished ? "{d} early" : "{d} ahead", { d: delta(late).slice(1) });
 
   return (
     <div className={["ui-pvac", className].filter(Boolean).join(" ")} style={{ "--ui-pvac-range": range, "--ui-pvac-rows": placed.length } as CSSProperties}>
@@ -396,7 +417,7 @@ export function PlanVsActual({ steps: given, now: givenNow, task, formatTime = c
         {/* Time and cost so far, each against the plan */}
         <dl className="ui-pvac__stats">
           <div className="ui-pvac__stat" data-over={!finished && now > planEnd ? "" : undefined}>
-            <dt>Time</dt>
+            <dt>{tr("Time|spent")}</dt>
             <dd>
               <b className="ui-pvac__live" data-live={finished ? undefined : ""}>
                 {formatTime(finished ? rawEta : now)}
@@ -406,7 +427,7 @@ export function PlanVsActual({ steps: given, now: givenNow, task, formatTime = c
           </div>
           {hasCost && (
             <div className="ui-pvac__stat" data-over={budget > 0 && spent > budget ? "" : undefined}>
-              <dt>Cost</dt>
+              <dt>{tr("Cost")}</dt>
               <dd>
                 <b className="ui-pvac__live" data-live={finished ? undefined : ""}>
                   {formatCost(spent)}
@@ -416,11 +437,13 @@ export function PlanVsActual({ steps: given, now: givenNow, task, formatTime = c
             </div>
           )}
         </dl>
-        <span className="ui-pvac__verdict" data-state={state}>
-          {verdict}
+        <span className="ui-pvac__verdict" data-state={given_verdict?.state ?? state}>
+          {given_verdict?.content ?? verdict}
         </span>
       </header>
 
+      {/* code-maxxer: the chart scrolls sideways inside the card when it is wider (zoomed) */}
+      <div className="ui-pvac__scroll">
       <div ref={bodyRef} className="ui-pvac__body" role="list" aria-labelledby={label} data-focus={focus ? "" : undefined}>
         {/* Behind the rows: grid lines, the planned finish, the expected one and "now" */}
         <div className="ui-pvac__layer" aria-hidden="true">
@@ -433,18 +456,18 @@ export function PlanVsActual({ steps: given, now: givenNow, task, formatTime = c
           {Math.abs(late) >= SLACK && <span className="ui-pvac__gap" data-state={late > 0 ? "late" : "early"} style={at(Math.min(planEnd, eta), Math.max(planEnd, eta))} />}
           {/* The earlier line's label reaches left, the later one's right – so they never overlap */}
           <span className="ui-pvac__finish" data-kind="plan" data-side={late < 0 ? "right" : "left"} style={{ "--v": planEnd } as CSSProperties}>
-            <span>Plan {formatTime(planEnd)}</span>
+            <span>{tr("Plan")} {formatTime(planEnd)}</span>
           </span>
           <span className="ui-pvac__finish" data-kind="eta" data-side={late < 0 ? "left" : "right"} data-state={state} data-hidden={Math.abs(late) < SLACK ? "" : undefined} style={{ "--v": eta } as CSSProperties}>
             <span>
-              {finished ? "Done" : "ETA"} {formatTime(rawEta)}
+              {finished ? tr("Done") : tr("ETA")} {formatTime(rawEta)}
             </span>
           </span>
           {!finished && <span className="ui-pvac__now" style={{ "--v": now } as CSSProperties} />}
         </div>
 
         <div className="ui-pvac__axis" aria-hidden="true">
-          Step
+          {tr("Step")}
         </div>
 
         {placed.map((p) => (
@@ -478,15 +501,21 @@ export function PlanVsActual({ steps: given, now: givenNow, task, formatTime = c
 
         <div className="ui-pvac__foot" aria-hidden="true">
           <span className="ui-pvac__key" data-kind="plan">
-            Plan
+            {tr("Plan")}
           </span>
           <span className="ui-pvac__key" data-kind="actual">
-            Actual
+            {tr("Actual")}
           </span>
           <span className="ui-pvac__key" data-kind="over">
-            Over plan
+            {tr("Over plan")}
           </span>
+          {successLabel && (
+            <span className="ui-pvac__key" data-kind="success">
+              {successLabel}
+            </span>
+          )}
         </div>
+      </div>
       </div>
     </div>
   );
@@ -581,6 +610,8 @@ const css = /* css */ `
   animation: ui-pvac-shine 900ms linear infinite;
 }
 .ui-pvac__verdict { flex: none; min-width: 92px; height: 22px; padding: 0 8px; border-radius: calc(var(--aui-radius-sm, 5px) + 1px); background: var(--aui-subtle, rgba(0, 0, 0, 0.045)); font-size: 12px; font-weight: 500; line-height: 22px; color: var(--ui-pvac-text); text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; transition: background-color 300ms ease, color 300ms ease; }
+.ui-pvac__verdict { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.ui-pvac__bar-mark { position: absolute; top: 50%; right: 5px; display: grid; place-items: center; transform: translateY(-50%); color: var(--aui-success, var(--ui-pvac-early-ink)); }
 .ui-pvac__verdict[data-state="late"] { background: var(--ui-pvac-over-bg); color: var(--ui-pvac-over-ink); }
 .ui-pvac__verdict[data-state="early"] { background: var(--ui-pvac-early-fill); color: var(--ui-pvac-early-ink); }
 
@@ -658,7 +689,7 @@ const css = /* css */ `
 .ui-pvac__spin { animation: ui-pvac-spin 900ms linear infinite !important; }
 .ui-pvac__icon { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 5px; background: var(--ui-pvac-card); box-shadow: var(--ui-pvac-shadow); }
 .ui-pvac__icon > :is(svg, img) { width: 12px; height: 12px; object-fit: contain; }
-.ui-pvac__label { min-width: 0; overflow: hidden; color: var(--ui-pvac-ink); text-align: start; white-space: nowrap; text-overflow: ellipsis; transition: color 240ms ease; }
+.ui-pvac__label { display: flex; min-width: 0; overflow: hidden; color: var(--ui-pvac-ink); text-align: start; white-space: nowrap; transition: color 240ms ease; }
 .ui-pvac__row[data-status="waiting"] .ui-pvac__label { color: var(--ui-pvac-text); }
 
 .ui-pvac__track { position: relative; min-width: 0; height: var(--ui-pvac-row); }

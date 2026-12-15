@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils'
 import { ShimmerText } from '../affect/shimmer-loader'
 import { fileIcon } from './FilesPanel'
 import { Marquee } from './Marquee'
+import { chatMarkdown } from './CopyButton'
 import { Shot, ShotGallery } from './Shot'
 import { t } from '@/lib/i18n'
 
@@ -155,7 +156,7 @@ function RowView({ r, last }: { r: Row; last: boolean }) {
     return (
       <Step>
         <div className="prose-chat text-[13px] leading-5 text-dim [&_p]:my-0">
-          <Markdown remarkPlugins={[remarkGfm]}>{r.text}</Markdown>
+          <Markdown components={chatMarkdown} remarkPlugins={[remarkGfm]}>{r.text}</Markdown>
         </div>
       </Step>
     )
@@ -309,11 +310,79 @@ export function toolLabel(b: Tool): { text: string; extra?: ReactNode; path?: st
     mcp__cm2__plan_propose: t('Proposed a plan: {title}', { title: i.title ?? '' }),
     mcp__cm2__plan_task: i.status === 'in_progress' ? t('Plan task started') : t('Plan task {status}', { status: i.status ?? '' }),
     mcp__cm2__ask_user: t('Asked you'),
+    mcp__cm2__secret_request: t('Asked for {name}', { name: i.name ?? '' }),
+    mcp__cm2__env_files: envFiles(i),
+    mcp__cm2__env_upload: t('Uploaded {dir} to {env}', { dir: i.files?.length ? i.files.map(base).join(', ') : i.local_dir || t('the project'), env: envName(i.env) }),
+    mcp__cm2__env_exec: t('Ran {cmd} on {env}', { cmd: String(i.command ?? '').split('\n')[0], env: envName(i.env) }),
+    mcp__cm2__env_info: t('Read the server details'),
+    mcp__cm2__terminal_run: t('Ran {cmd} in the terminal', { cmd: String(i.command ?? '').split('\n')[0] }),
+    mcp__cm2__terminal_read: t('Read the terminal'),
+    mcp__cm2__recon: reconLabel(i),
+    mcp__cm2__deploy_start: t('Started the deploy on {env}', { env: envName(i.env) }),
+    mcp__cm2__deploy_status: i.wait ? t('Waited for the deploy on {env}', { env: envName(i.env) }) : t('Checked the deploy on {env}', { env: envName(i.env) }),
+    mcp__cm2__deploy_progress: t('Updated the deploy progress'),
+    mcp__cm2__history_search: t('Searched the chat for “{q}”', { q: i.query ?? '' }),
+    mcp__cm2__history_read: t('Reread an earlier message'),
+    mcp__cm2__lessons_search: t('Searched the lessons for “{q}”', { q: i.query ?? '' }),
+    mcp__cm2__project_lessons: t('Read the lessons of {project}', { project: i.project ?? '' }),
+    mcp__cm2__lessons_import: t('Saved lessons'),
+    mcp__cm2__brain_search: i.query ? t('Searched the notes for “{q}”', { q: i.query }) : t('Read the open notes'),
+    mcp__cm2__brain_read: t('Read a note'),
+    mcp__cm2__projects_list: t('Listed the projects'),
+    mcp__cm2__db_list: t('Listed the databases'),
+    mcp__cm2__db_schema: i.table ? t('Read the table {table}', { table: i.table }) : t('Read the database schema'),
+    mcp__cm2__db_query: i.write ? t('Changed data in the database') : t('Queried the database'),
+    mcp__cm2__branch_watch: t('Watching branch {name}', { name: i.branch ?? '' }),
+    mcp__cm2__skill_load: t('Loaded skill {name}', { name: i.id ?? '' }),
+    mcp__cm2__security_scan: t('Ran a security scan'),
+    mcp__cm2__plan_brief_read: t('Read the brief'),
+    mcp__cm2__plan_brief_write: t('Updated the brief'),
+    mcp__cm2__plan_gantt_read: t('Read the Gantt'),
+    mcp__cm2__plan_feature_save: i.id ? t('Updated {title} in the Gantt', { title: i.title ?? '' }) : t('Planned {title}', { title: i.title ?? '' }),
     TodoWrite: t('Updated the to-do list'),
     Task: t('Delegated: {what}', { what: i.description ?? '' }),
     Agent: t('Delegated: {what}', { what: i.description ?? '' })
   }
   return { text: map[b.name] ?? b.name.replace(/^mcp__\w+__/, '').replace(/_/g, ' ') }
+}
+
+const envName = (e: unknown) => (e === 'staging' ? t('Staging') : t('Production'))
+const envFiles = (i: any) => {
+  const f = base(i.path ?? '') || '/'
+  const env = envName(i.env)
+  switch (i.action) {
+    case 'list': return t('Looked into {file} on {env}', { file: f, env })
+    case 'read': return t('Read {file} on {env}', { file: f, env })
+    case 'write': return t('Wrote {file} on {env}', { file: f, env })
+    case 'delete': return t('Deleted {file} on {env}', { file: f, env })
+    case 'mkdir': return t('Created the folder {file} on {env}', { file: f, env })
+    case 'rename': return t('Renamed {file} to {to} on {env}', { file: f, to: base(i.to ?? ''), env })
+    default: return t('Used the files on {env}', { env })
+  }
+}
+const reconLabel = (i: any) => {
+  const a: any[] = Array.isArray(i.args) ? i.args : []
+  switch (i.method) {
+    case 'envs': return t('Checked the environments')
+    case 'overview': return t('Checked the uptime')
+    case 'incidents': return t('Checked the incidents')
+    case 'saveEnv': return t('Saved the {env} environment', { env: envName(a[0]?.kind) })
+    case 'testAccess': return t('Tested the server access')
+    case 'deleteEnv': return t('Deleted an environment')
+    case 'scan': return t('Started a server check')
+    case 'createIncident': return t('Opened an incident: {title}', { title: a[0]?.title ?? '' })
+    case 'updateIncident': return t('Updated an incident')
+    case 'diagnose': return t('Diagnosed an incident')
+    case 'cicd': return t('Read the CI/CD pipeline')
+    case 'saveCicd': return t('Saved the CI/CD pipeline')
+    case 'setSecret': return t('Set the secret {name}', { name: a[1] ?? '' })
+    case 'deploy': return t('Started a deploy')
+    case 'cancelDeploy': return t('Stopped a deploy')
+    case 'deploys': return t('Checked the deploys')
+    case 'deployLogs': return t('Read the deploy logs')
+    case 'deployById': return t('Checked a deploy')
+    default: return t('Used Recon')
+  }
 }
 
 function ToolRow({ b, last }: { b: Tool; last: boolean }) {

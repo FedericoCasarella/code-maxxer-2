@@ -181,6 +181,15 @@ const STATUS_OF: Record<Node['status'], LoopStep['status']> = {
   pending: 'queued', running: 'running', waiting: 'running', passed: 'done', failed: 'failed', skipped: 'queued'
 }
 
+/** How many subagents a node started, and how many of them are at work now */
+function agentsText(n: Node): string {
+  const agents = (n.tasks ?? []).filter((x) => x.kind === 'agent')
+  const total = agents.reduce((sum, x) => sum + (x.count ?? 1), 0)
+  const active = n.status === 'running' ? agents.filter((x) => x.status === 'running').length : 0
+  if (total === 1) return t('1 agent')
+  return active ? t('{n} agents · {a} at work', { n: total, a: active }) : t('{n} agents', { n: total })
+}
+
 /** One Agent Loop step per node: role color, model, what it does now, time, tokens and the tools it used. */
 function stepsOf(run: PipelineRunState, models: ModelInfo[], nodeModel: (id: string) => string, msOf: (nd: Node) => number): LoopStep[] {
   return run.nodes
@@ -200,7 +209,7 @@ function stepsOf(run: PipelineRunState, models: ModelInfo[], nodeModel: (id: str
         summary: n.status === 'waiting' ? t('Waiting for you') : nowTask?.title ?? (n.note || (n.role === 'script' ? n.command : n.instructions) || undefined),
         time: msOf(n) || undefined,
         tokens: n.tokens || undefined,
-        tools: tools.length ? tools.map(({ name, Icon }) => ({ name: t(name), logo: <Icon size={11} /> })) : undefined
+        tools: tools.length ? tools.map(({ name, Icon }) => ({ name: name === TOOL_OF.agent.name ? agentsText(n) : t(name), logo: <Icon size={11} /> })) : undefined
       }
     })
 }

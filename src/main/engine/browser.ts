@@ -396,6 +396,12 @@ async function act(ws: string, action: string, a: any): Promise<Result> {
 type AppAction = (ws: string, args: any) => Promise<{ text: string; error?: boolean }>
 const appActions = new Map<string, AppAction>()
 export const registerAppAction = (name: string, fn: AppAction) => appActions.set(name, fn)
+/** A chat's agent turn ended (stopped: the user interrupted or steered it): features close what the turn left open. */
+const turnEndHooks: ((ws: string, stopped: boolean) => void)[] = []
+export const onTurnEnd = (fn: (ws: string, stopped: boolean) => void) => void turnEndHooks.push(fn)
+export const turnEnded = (ws: string, stopped: boolean) => {
+  for (const fn of turnEndHooks) try { fn(ws, stopped) } catch { /* a feature's cleanup never breaks the turn */ }
+}
 
 export function startBrowserBridge(e: (ev: EngineEvent) => void): Promise<void> {
   emit = e

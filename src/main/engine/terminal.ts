@@ -50,12 +50,18 @@ function zdotdir(): string {
   return dir
 }
 
-function start(wsId: string, tab: string, cwd: string, cols: number, rows: number): Session {
+/** Extra environment of a branch's shells (the project's secrets), set by the app */
+let extraEnv: (wsId: string) => Promise<Record<string, string>> = async () => ({})
+export const setTerminalEnv = (f: typeof extraEnv) => {
+  extraEnv = f
+}
+
+function start(wsId: string, tab: string, cwd: string, cols: number, rows: number, extra: Record<string, string> = {}): Session {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const pty: typeof import('node-pty') = require('node-pty')
   const shell = process.env.SHELL || '/bin/zsh'
   const zsh = /zsh$/.test(shell)
-  const env = { ...shellEnv(), TERM: 'xterm-256color', COLORTERM: 'truecolor', ...(zsh ? { ZDOTDIR: zdotdir() } : {}) } as Record<string, string>
+  const env = { ...shellEnv(), ...extra, TERM: 'xterm-256color', COLORTERM: 'truecolor', ...(zsh ? { ZDOTDIR: zdotdir() } : {}) } as Record<string, string>
   const p = pty.spawn(shell, ['-il'], { name: 'xterm-256color', cols, rows, cwd, env })
   const s: Session = { pty: p, out: '', total: 0, busy: !zsh, cwd, waiters: [], wsId, tab }
   const key = keyOf(wsId, tab)
@@ -83,17 +89,20 @@ function start(wsId: string, tab: string, cwd: string, cols: number, rows: numbe
   return s
 }
 
-/** The branch's terminal, started if needed: what it printed so far, to draw again. */
-export function openTerminal(wsId: string, tab: string, cwd: string, cols: number, rows: number): string {
-  const s = sessions.get(keyOf(wsId, tab)) ?? start(wsId, tab || MAIN_TAB, cwd, cols, rows)
-  return s.out
+/** The branch's terminal, started if needed: what it printed so far, to draw again, led by the size it was printed for (CSI 8 t). */
+export async function openTerminal(wsId: string, tab: string, cwd: string, cols: number, rows: number): Promise<string> {
+  const extra = sessions.has(keyOf(wsId, tab)) ? {} : await extraEnv(wsId)
+  // Looked up again after the wait: two opens at once start one shell
+  const s = sessions.get(keyOf(wsId, tab)) ?? start(wsId, tab || MAIN_TAB, cwd, cols, rows, extra)
+  return `\x1b[8;${s.pty.rows};${s.pty.cols}t${s.out}`
 }
 /** A new tab for the user: the next free number */
-export function newTerminalTab(wsId: string, cwd: string): string {
+export async function newTerminalTab(wsId: string, cwd: string): Promise<string> {
+  const extra = await extraEnv(wsId)
   const taken = new Set(terminalTabs(wsId))
   let n = 2
   while (taken.has(String(n))) n++
-  start(wsId, String(n), cwd, 120, 30)
+  start(wsId, String(n), cwd, 120, 30, extra)
   return String(n)
 }
 export const writeTerminal = (wsId: string, tab: string, data: string) => sessions.get(keyOf(wsId, tab))?.pty.write(data)
@@ -135,10 +144,23 @@ export function readTerminal(wsId: string, tab: string, lines = 80): string | nu
  * Only when the shell is idle: a running program (a dev server, an editor) is never typed into.
  */
 export async function runInTerminal(wsId: string, tabIn: string, cwd: string, command: string, timeoutMs: number): Promise<{ text: string; error?: boolean }> {
+  // pkill / killall match the whole command line of every process: the agent's own has this branch's folder in it,
+  // so "pkill -f <folder>.*vite" stopped the agent itself (and the run showed as stopped)
+  if (/(^|[\s;&|(])(pkill|killall)(\s|$)/.test(command))
+    return {
+      text:
+        'Not run: pkill and killall match whole command lines, and yours (the agent\'s) holds this branch\'s folder, so they can stop you mid-run. ' +
+        'Stop a server by its port instead: lsof -ti tcp:PORT -sTCP:LISTEN | xargs kill (or kill a PID you checked with ps first).',
+      error: true
+    }
   // No tab named: the first idle one, else a new one – a server running in "main" never blocks the agent
   let tab = tabIn.trim()
-  if (!tab) tab = [MAIN_TAB, ...terminalTabs(wsId)].find((t) => !sessions.get(keyOf(wsId, t))?.busy) ?? newTerminalTab(wsId, cwd)
-  const s = sessions.get(keyOf(wsId, tab)) ?? start(wsId, tab, cwd, 120, 30)
+  if (!tab) tab = [MAIN_TAB, ...terminalTabs(wsId)].find((t) => !sessions.get(keyOf(wsId, t))?.busy) ?? ''
+  // A tab opened here for this command only: closed again once the command is over (servers keep theirs)
+  const opened = !tab || !sessions.has(keyOf(wsId, tab))
+  if (!tab) tab = await newTerminalTab(wsId, cwd)
+  const extra = sessions.has(keyOf(wsId, tab)) ? {} : await extraEnv(wsId)
+  const s = sessions.get(keyOf(wsId, tab)) ?? start(wsId, tab, cwd, 120, 30, extra)
   // A new shell: wait for its first prompt
   if (!s.out.includes('\x1b]6973;done')) await new Promise<void>((res) => {
     const t = setTimeout(res, 8000)
@@ -155,5 +177,6 @@ export async function runInTerminal(wsId: string, tabIn: string, cwd: string, co
   const end = raw.lastIndexOf('\x1b]6973;done')
   const body = plain(raw.slice(begin >= 0 ? begin : 0, end > begin ? end : undefined)).trim()
   if (code === null) return { text: `[tab "${tab}"] Still running after ${Math.round(timeoutMs / 1000)}s (it keeps running there; read it later with terminal_read tab "${tab}"):\n${body.slice(-20_000)}` }
-  return { text: `[tab "${tab}"] exit ${code}\n${body.slice(-30_000) || '(no output)'}`, error: code !== 0 }
+  if (opened && tab !== MAIN_TAB) closeTerminal(wsId, tab)
+  return { text: `[tab "${tab}"] exit ${code}${opened && tab !== MAIN_TAB ? ' (tab closed)' : ''}\n${body.slice(-30_000) || '(no output)'}`, error: code !== 0 }
 }

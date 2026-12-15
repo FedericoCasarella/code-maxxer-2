@@ -227,6 +227,13 @@ async function prOf(cwd: string, branch: string): Promise<BranchPr | null> {
   return { number: pr.number, url: pr.url, state, base: pr.baseRefName }
 }
 
+/** One branch's pull request as it is now (no cache): for the plan's execution, which waits on the merge */
+export async function prNow(id: string): Promise<BranchPr | null> {
+  prCache.delete(id)
+  fetched.clear()
+  return (await branchPrs([id]))[id] ?? null
+}
+
 export async function branchPrs(ids: string[]): Promise<Record<string, BranchPr | null>> {
   const out: Record<string, BranchPr | null> = {}
   await Promise.all(

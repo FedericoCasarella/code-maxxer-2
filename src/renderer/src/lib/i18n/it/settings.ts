@@ -275,5 +275,15 @@ export default {
   'Not synced yet': 'Non ancora sincronizzato',
   'Sync now': 'Sincronizza ora',
   'Board': 'Board',
-  'Issues are syncing. For the board, give the GitHub CLI access to projects once:': "Le issue si stanno sincronizzando. Per la board, dai una volta alla CLI di GitHub l'accesso ai progetti:"
+  'Issues are syncing. For the board, give the GitHub CLI access to projects once:': "Le issue si stanno sincronizzando. Per la board, dai una volta alla CLI di GitHub l'accesso ai progetti:",
+  'Secrets': 'Secrets',
+  'API keys and tokens. Encrypted on this Mac, never shown again; agents get them as environment variables.': 'Chiavi API e token. Cifrati su questo Mac, non più mostrati; gli agenti li ricevono come variabili d\'ambiente.',
+  'New value': 'Nuovo valore',
+  'Updated {when}': 'Aggiornato {when}',
+  'Change value': 'Cambia valore',
+  'Add a secret': 'Aggiungi un secret',
+  'Value': 'Valore',
+  'Add': 'Aggiungi',
+  'Delete {name}?': 'Eliminare {name}?',
+  'Agents no longer get it, and the value cannot be recovered. Env files it was written to keep it.': 'Gli agenti non lo ricevono più e il valore non sarà recuperabile. I file env in cui è stato scritto lo mantengono.'
 } satisfies Record<string, string>

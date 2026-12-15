@@ -2,7 +2,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Markdown, { defaultUrlTransform } from 'react-markdown'
 import { AnswersCard, parseAnswers } from './AnswersCard'
 import remarkGfm from 'remark-gfm'
-import { ArrowRight, CircleAlert, BadgeCheck, Signpost, ExternalLink, KeyRound, RotateCw, BookOpen, Brain, Clock, CornerDownRight, GitCommitHorizontal, GitFork, Repeat2, ChevronDown, ChevronRight, Lightbulb, PenLine, FileCode2, FilePlus2, FileText, Globe, Image as ImageIcon, ListChecks, Search, SquareTerminal, TriangleAlert, Zap } from 'lucide-react'
+import { ArrowRight, CircleAlert, BadgeCheck, Signpost, ExternalLink, KeyRound, RotateCw, BookOpen, Brain, Clock, CornerDownRight, GitCommitHorizontal, GitFork, Repeat2, ChevronDown, ChevronRight, Lightbulb, PenLine, FileCode2, FilePlus2, FileText, GanttChart, Globe, Image as ImageIcon, ListChecks, Search, SquareTerminal, TriangleAlert, Zap } from 'lucide-react'
 import { Tooltip } from '../affect/tooltip'
 import { linkSkills, SkillChip, useLibrarySkills } from './SkillSlash'
 import { LOGIN_NEEDED, type Attachment, type Block, type ClaudeLoginState, type Message, type PushRequest, type WatchStatus } from '@shared/types'
@@ -25,6 +25,7 @@ import { AgentChip, linkMentions } from './AgentMention'
 import { ProviderLogo } from './Logos'
 import { modelLabel, providerOf } from './ModelSelect'
 import { Marquee } from './Marquee'
+import { chatMarkdown } from './CopyButton'
 import { loadPrefs } from './Composer'
 import { Shot, ShotGallery } from './Shot'
 import { Button } from '../affect/button'
@@ -93,7 +94,7 @@ export const MessageView = memo(function MessageView({ m, pushes = NO_PUSHES }: 
       <div className="max-w-[592px]">
         <ClampedTray icon={<PenLine size={16} />} label={t('Rewritten by {model}', { model: modelLabel(m.rewrittenBy, models) })} color="#c4b5fd">
           <div className="prose-chat text-[13px] [&_p]:my-1">
-            <Markdown remarkPlugins={[remarkGfm]} urlTransform={keepDesignLinks}>{m.text}</Markdown>
+            <Markdown components={chatMarkdown} remarkPlugins={[remarkGfm]} urlTransform={keepDesignLinks}>{m.text}</Markdown>
           </div>
         </ClampedTray>
       </div>
@@ -102,7 +103,7 @@ export const MessageView = memo(function MessageView({ m, pushes = NO_PUSHES }: 
     return (
       <div className="cm-in flex flex-col items-end gap-1.5">
         {m.attachments && m.attachments.length > 0 && <SentAttachments list={m.attachments} />}
-        {answers ? <AnswersCard answers={answers} /> : <div className="prose-chat max-w-[80%] rounded-2xl rounded-br-md bg-raised px-4 py-2.5 [&_p]:whitespace-pre-wrap">
+        {answers ? <AnswersCard answers={answers} /> : <div className="prose-chat max-w-[80%] rounded-2xl rounded-br-md bg-raised px-4 py-2.5 [&_p]:whitespace-pre-wrap [overflow-wrap:anywhere]">
           {/* lists typed in the composer render as lists */}
           <UserText text={m.text} />
         </div>}
@@ -111,7 +112,15 @@ export const MessageView = memo(function MessageView({ m, pushes = NO_PUSHES }: 
     )
 
   // Group consecutive tool calls; pipeline_step calls are shown by the diagram, not as cards.
-  const visible = m.blocks.filter((b) => !(b.kind === 'tool' && (b.name === 'mcp__cm2__pipeline_step' || b.name === 'mcp__cm2__ask_user' || b.name === 'mcp__cm2__route_explain' || b.name.startsWith('mcp__cm2__plan_'))))
+  // A question whose call failed (Claude Code aborts a call after 30 minutes without progress) and never got an answer:
+  // nobody waits for it any more, and the agent asks again – it would stay open in the chat forever
+  const orphan = (i: number) => {
+    const b = m.blocks[i]
+    if (b.kind !== 'ask' || b.answer !== undefined) return false
+    const call = m.blocks.slice(0, i).reverse().find((x) => x.kind === 'tool' && /^mcp__cm2__(ask_user|secret_request|project_link)$/.test(x.name))
+    return call?.kind === 'tool' && call.status === 'error'
+  }
+  const visible = m.blocks.filter((b, i) => !orphan(i) && !(b.kind === 'tool' && (b.name === 'mcp__cm2__pipeline_step' || b.name === 'mcp__cm2__ask_user' || b.name === 'mcp__cm2__secret_request' || b.name === 'mcp__cm2__route_explain' || b.name.startsWith('mcp__cm2__plan_'))))
   // Why it went this way, in one line: sentient's choice, or a small task sent to the cheapest model.
   const routeTool = m.blocks.find((b): b is Extract<Block, { kind: 'tool' }> => b.kind === 'tool' && b.name === 'mcp__cm2__route_explain')
   const routeWhy = (routeTool?.input as any)?.reason as string | undefined
@@ -129,11 +138,18 @@ export const MessageView = memo(function MessageView({ m, pushes = NO_PUSHES }: 
     if (last?.kind === 'work') last.blocks.push(b)
     else segs.push({ kind: 'work', blocks: [b] })
   }
-  visible.slice(0, lastWork + 1).forEach((b) => {
+  // The answer: the finished message's last text after its last tool call. Only thoughts or a question may follow it,
+  // and it stays in view (else it folds into the work and only the question shows)
+  let lastTool = -1
+  visible.forEach((b, i) => b.kind === 'tool' && (lastTool = i))
+  let answer = -1
+  if (m.done) visible.forEach((b, i) => i > lastTool && i <= lastWork && b.kind === 'text' && b.text.trim() && (answer = i))
+  visible.slice(0, lastWork + 1).forEach((b, i) => {
     // A push asked for before this step started goes in before it
     const startedAt = b.kind === 'tool' || b.kind === 'thinking' ? b.startedAt : null
     while (startedAt !== null && toPlace.length && toPlace[0].at < startedAt) segs.push({ kind: 'push', r: toPlace.shift()! })
-    if (isWork(b) || b.kind === 'text') addWork(b)
+    if (i === answer) segs.push({ kind: 'block', b })
+    else if (isWork(b) || b.kind === 'text') addWork(b)
     else segs.push({ kind: 'block', b })
   })
   toPlace.forEach((r) => segs.push({ kind: 'push', r }))
@@ -149,6 +165,8 @@ export const MessageView = memo(function MessageView({ m, pushes = NO_PUSHES }: 
   const skillAsks = m.blocks.filter((b): b is Extract<Block, { kind: 'tool' }> => b.kind === 'tool' && b.name === 'mcp__cm2__skill_propose' && b.status === 'success')
   // Lessons the agent saved during the run: an attention card each, inline
   const lessons = m.blocks.filter((b): b is Extract<Block, { kind: 'tool' }> => b.kind === 'tool' && b.name === 'mcp__cm2__brain_record' && b.status === 'success' && (b.input as any)?.kind === 'lesson')
+  // Features the planner added to the Gantt: a card each, to show it there
+  const features = m.blocks.filter((b): b is Extract<Block, { kind: 'tool' }> => b.kind === 'tool' && b.name === 'mcp__cm2__plan_feature_save' && b.status === 'success' && !(b.input as any)?.id)
   const deployIds = m.blocks.flatMap((b) => (b.kind === 'tool' && (b.name === 'mcp__cm2__deploy_start' || b.name === 'mcp__cm2__env_upload' || (b.name === 'mcp__cm2__deploy_progress' && (b.input as any)?.action === 'start')) ? [(typeof b.result === 'string' ? b.result : JSON.stringify(b.result ?? '')).match(/deploy_id: ([\w-]+)/)?.[1]] : [])).filter((x): x is string => !!x)
 
   return (
@@ -176,6 +194,9 @@ export const MessageView = memo(function MessageView({ m, pushes = NO_PUSHES }: 
       {lastWorkSeg < 0 && !m.done && <Timeline m={m} blocks={[]} />}
       {lessons.map((b) => (
         <LessonAlert key={b.id} input={b.input as any} />
+      ))}
+      {features.map((b) => (
+        <FeatureAlert key={b.id} input={b.input as any} result={b.result} />
       ))}
       {deployIds.map((id) => (
         <DeployTracker key={id} id={id} />
@@ -232,9 +253,12 @@ const firstAt = (blocks: Block[], fallback: number) => {
   return fallback
 }
 
-/** A run's error in words: stopped by the user (also the bare exit codes of a stop), else the error as it came. */
+/** A run's error in words: stopped by the user (Stop button), closed by a signal from elsewhere, else the error as it came. */
 function runError(e: string): { text: string; plain: boolean } {
-  if (e === 'Run stopped by the user' || /^Agent exited with code (143|130|null)$/.test(e)) return { text: t('Run stopped by the user'), plain: true }
+  if (e === 'Run stopped by the user') return { text: t('Run stopped by the user'), plain: true }
+  // Not the Stop button (that one says so above): something else ended the agent, often a kill in one of its own commands
+  const signal = e.match(/^Agent exited with code (143|130|null)$/)
+  if (signal) return { text: t('The agent was closed by a signal (code {code}), not by you: often a kill or pkill in one of its own commands.', { code: signal[1] }), plain: true }
   const hook = 'A prompt hook (Primitive) blocked this message, so the agent never started.'
   if (e.startsWith(hook)) return { text: t(hook) + e.slice(hook.length), plain: true }
   const silent = 'Claude Code started but has not answered for a minute. You can stop it and send again; what it wrote follows, if anything.'
@@ -256,7 +280,7 @@ function BlockView({ b }: { b: Block }) {
       if (!text) return null
       return (
         <div className="prose-chat cm-in">
-          <Markdown remarkPlugins={[remarkGfm]} urlTransform={keepDesignLinks}>{text}</Markdown>
+          <Markdown components={chatMarkdown} remarkPlugins={[remarkGfm]} urlTransform={keepDesignLinks}>{text}</Markdown>
         </div>
       )
     }
@@ -326,7 +350,7 @@ function HandoffNote({ b }: { b: Extract<Block, { kind: 'handoff' }> }) {
     >
       {b.text ? (
         <div className="selectable prose-chat text-[12.5px] leading-relaxed text-dim">
-          <Markdown remarkPlugins={[remarkGfm]}>{b.text.replace(/^[ \t>#*_]*HANDOFF[^\n]*\n?/i, '')}</Markdown>
+          <Markdown components={chatMarkdown} remarkPlugins={[remarkGfm]}>{b.text.replace(/^[ \t>#*_]*HANDOFF[^\n]*\n?/i, '')}</Markdown>
         </div>
       ) : (
         <p className="text-[12.5px] text-dim">{t('No handoff text.')}</p>
@@ -374,6 +398,28 @@ function LessonAlert({ input }: { input: { title?: string; body?: string } }) {
     <ClampedTray icon={<Lightbulb size={16} />} label={t('Lesson learned')} color="#60a5fa" title={(input.title ?? '').trim()}>
       {body && <p className="m-0 whitespace-pre-line">{body}</p>}
     </ClampedTray>
+  )
+}
+
+/** A feature the planner added to the Gantt: a button shows it there. */
+function FeatureAlert({ input, result }: { input: { title?: string; emoji?: string }; result: unknown }) {
+  const id = (typeof result === 'string' ? result : JSON.stringify(result ?? '')).match(/Feature (pf_[\w-]+) saved/)?.[1]
+  return (
+    <NoteTray
+      className="cm-in"
+      icon={<GanttChart size={16} />}
+      label={t('Feature planned')}
+      color="#34d399"
+      tray={
+        id ? (
+          <Button size="sm" variant="ghost" iconRight={<ArrowRight size={13} />} onClick={() => actions.focusFeature(id)}>
+            {t('Show in the Gantt')}
+          </Button>
+        ) : undefined
+      }
+    >
+      <span className="block font-medium text-ink">{`${input.emoji ? input.emoji + ' ' : ''}${(input.title ?? '').trim()}`}</span>
+    </NoteTray>
   )
 }
 
@@ -673,6 +719,7 @@ function UserText({ text }: { text: string }) {
       remarkPlugins={[remarkGfm]}
       urlTransform={(u) => u}
       components={{
+        ...chatMarkdown,
         a: ({ href, children }) =>
           href?.startsWith('cm-agent:') ? <AgentChip handle={href.slice(9)} /> : href?.startsWith('cm-skill:') ? <SkillChip slug={href.slice(9)} /> : <a href={href}>{children}</a>
       }}

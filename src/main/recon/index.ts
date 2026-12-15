@@ -8,7 +8,7 @@ import { rstore } from './store'
 import { testConnection, type EnvRow } from './ssh'
 import { collectFiles, fileOp, remotePath, uploadFiles, type FileAction } from './files'
 import { encrypt } from './secrets'
-import { registerAppAction } from '../engine/browser'
+import { onTurnEnd, registerAppAction } from '../engine/browser'
 import { db } from '../db'
 import { execFile } from 'node:child_process'
 import { resolve as resolvePath, sep } from 'node:path'
@@ -165,6 +165,28 @@ function registerChatDeploys(emit: (e: ReconEvent) => void) {
     const env = await rstore.envRow(envId)
     if (env?.project_id) emit({ type: 'recon:changed', projectId: env.project_id })
   }
+  // The deploys a chat tracks by hand: when its turn ends they cannot go on, so whatever is still open closes
+  const chatDeploys = new Map<string, string>()
+  onTurnEnd((ws, stopped) => {
+    for (const [id, owner] of chatDeploys) {
+      if (owner !== ws) continue
+      chatDeploys.delete(id)
+      void (async () => {
+        await uploads.get(id)?.catch(() => null) // an upload already sent finishes its step first
+        const d = await rstore.deployById(id)
+        if (!d || d.status !== 'running') return
+        const steps = d.steps.map((x) => (x.status === 'pending' || x.status === 'running' ? { ...x, status: 'skipped' } : x)) as typeof d.steps
+        const failed = d.steps.some((x) => x.status === 'failed')
+        const done = d.steps.every((x) => x.status === 'success' || x.status === 'skipped')
+        await rstore.updateDeploy(id, {
+          status: failed ? 'failed' : done ? 'success' : 'cancelled',
+          steps,
+          ...(failed || done ? {} : { error: stopped ? 'Stopped: the chat was interrupted' : 'The chat ended before the deploy was finished' })
+        })
+        await changed(d.env_id)
+      })().catch(() => null)
+    }
+  })
   registerAppAction('deploy_progress', async (ws, a) => {
     if (a.action === 'start') {
       const env = await envOf(ws, a.env)
@@ -175,6 +197,7 @@ function registerChatDeploys(emit: (e: ReconEvent) => void) {
       const head = w?.worktreePath ? await gitLine(w.worktreePath, 'log', '-1', '--format=%H%x00%s') : null
       const [sha, message] = head ? head.split('\0') : [null, null]
       const id = await rstore.newDeploy(env.id, { trigger: 'agent', ref: w?.branch ?? '', sha: sha || null, message: message || null, steps: names.map((name: string, idx: number) => ({ idx, name })) })
+      chatDeploys.set(id, ws)
       await changed(env.id)
       return { text: `deploy_id: ${id}\nTracking the publish on ${env.name}. Report each step with action "step", then "finish".` }
     }
@@ -204,6 +227,7 @@ function registerChatDeploys(emit: (e: ReconEvent) => void) {
         x.status === 'pending' || x.status === 'running' ? { ...x, status: ok ? 'success' : x.status === 'running' ? 'failed' : 'skipped', ms: x.ms } : x
       ) as typeof d.steps
       await rstore.updateDeploy(d.id, { status: ok ? 'success' : 'failed', steps, ...(a.error ? { error: String(a.error).slice(0, 300) } : {}) })
+      chatDeploys.delete(d.id)
       await changed(d.env_id)
       return { text: `Deploy #${d.number} on ${d.env_name}: ${ok ? 'success' : 'failed'}.` }
     }
@@ -251,6 +275,7 @@ function registerChatDeploys(emit: (e: ReconEvent) => void) {
       const head = await gitLine(w.worktreePath, 'log', '-1', '--format=%H%x00%s')
       const [sha, message] = head ? head.split('\0') : [null, null]
       deployId = await rstore.newDeploy(row.id, { trigger: 'agent', ref: w.branch ?? '', sha: sha || null, message: message || null, steps: [{ idx: 0, name: `Upload ${files.length} files` }] })
+      chatDeploys.set(deployId, ws)
       own = true
     }
     const d0 = (await rstore.deployById(deployId))!

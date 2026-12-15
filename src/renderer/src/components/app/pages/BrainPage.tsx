@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ProjectPicker, usePickedProject } from '../ProjectPicker'
 import { usePersisted } from '@/lib/persist'
-import { AlignLeft, Brain, CircleDot, Clock, FileText, GitBranch, Pencil, Plus, Search, Trash2, Type, Workflow } from 'lucide-react'
+import { AlignLeft, Brain, CircleDot, Clock, FileText, GitBranch, Globe, Lightbulb, Pencil, Plus, Search, Signpost, Trash2, Type, Workflow } from 'lucide-react'
 import type { BrainEntry } from '@shared/types'
 import { useStore } from '@/lib/store'
 import { cn, timeAgo, timeAgoLabel } from '@/lib/utils'
@@ -19,9 +19,9 @@ import { EmptyState } from '../../affect/empty-state'
 import { ListTable, period } from '../../affect/list-table'
 import { Spinner } from '../../affect/spinner'
 import { Marquee } from '../Marquee'
-import { BrainAll } from './BrainAll'
+import { BrainAll, useGuide } from './BrainAll'
 
-type Tab = 'claude' | 'lesson' | 'decision' | 'issue'
+type Tab = 'global' | 'claude' | 'lesson' | 'decision' | 'issue'
 type Entry = BrainEntry & { branch: string }
 
 const EMPTY: Record<string, string> = { lesson: 'No lessons yet', decision: 'No decisions yet', issue: 'No issues yet' }
@@ -35,6 +35,8 @@ export function BrainPage({ leftCollapsed, onExpandLeft }: { leftCollapsed: bool
   const selectedProject = useStore((s) => s.selectedProject)
   const [pid, setPid] = usePickedProject()
   const [tab, setTab] = usePersisted<Tab>('brain.tab', 'claude')
+  // Global: the user's guide for every project, beside this project's own CLAUDE.md
+  const guide = useGuide()
   // Every project together: rules for all of them, proposed agents, progress
   const [all, setAll] = usePersisted<boolean>('brain.all', false)
   const [entries, setEntries] = useState<Entry[]>([])
@@ -104,14 +106,15 @@ export function BrainPage({ leftCollapsed, onExpandLeft }: { leftCollapsed: bool
           onChange={setTab}
           aria-label={t('Section')}
           options={[
+            { value: 'global', label: t('Global'), icon: <Globe size={13} /> },
             { value: 'claude', label: 'CLAUDE.md', icon: <FileText size={13} /> },
-            { value: 'lesson', label: t('Lessons'), count: count('lesson') },
-            { value: 'decision', label: t('Decisions'), count: count('decision') },
-            { value: 'issue', label: t('Issues'), count: count('issue') }
+            { value: 'lesson', label: t('Lessons'), icon: <Lightbulb size={13} />, count: count('lesson') },
+            { value: 'decision', label: t('Decisions'), icon: <Signpost size={13} />, count: count('decision') },
+            { value: 'issue', label: t('Issues'), icon: <CircleDot size={13} />, count: count('issue') }
           ]}
         />
         <div className="flex-1" />
-        {tab !== 'claude' && (
+        {tab !== 'claude' && tab !== 'global' && (
           <>
 <TextField size="sm" className="w-56" prefix={<Search size={13} />} clearable aria-label={t('Search…')} placeholder={t('Search…')} value={q} onChange={(e) => setQ(e.target.value)} />
             {tab !== 'issue' && (
@@ -121,8 +124,9 @@ export function BrainPage({ leftCollapsed, onExpandLeft }: { leftCollapsed: bool
             )}
           </>
         )}
+        {tab === 'global' && guide.toolbar && <div className="flex shrink-0 items-center gap-3 whitespace-nowrap">{guide.toolbar}</div>}
         {tab === 'claude' && md && (
-          <>
+          <div className="flex shrink-0 items-center gap-3 whitespace-nowrap">
             {mdDraft !== md.text && <span className="text-[12px] text-warn">{t('Unsaved')}</span>}
             <Button variant="ghost" size="sm" disabled={mdDraft === md.text} onClick={() => setMdDraft(md.text)}>
               {t('Revert')}
@@ -130,7 +134,7 @@ export function BrainPage({ leftCollapsed, onExpandLeft }: { leftCollapsed: bool
             <Button size="sm" loading={saving} disabled={mdDraft === md.text} onClick={() => void saveMd()}>
               {t('Save')}
             </Button>
-          </>
+          </div>
         )}
       </div>
 
@@ -138,10 +142,13 @@ export function BrainPage({ leftCollapsed, onExpandLeft }: { leftCollapsed: bool
         <div className="grid flex-1 place-items-center">
           <EmptyState title={t('No project')} text={t('Add a project to this workspace first.')} />
         </div>
+      ) : tab === 'global' ? (
+        <div className="flex min-h-0 flex-1 flex-col px-6 pb-4">{guide.body}</div>
       ) : tab === 'claude' ? (
         <div className="flex min-h-0 flex-1 flex-col px-6 pb-4">
           <CodeEditor
             filename="CLAUDE.md"
+            wrap
             className="min-h-0 flex-1"
             value={mdDraft}
             onChange={setMdDraft}

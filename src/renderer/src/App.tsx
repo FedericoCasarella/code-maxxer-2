@@ -207,7 +207,9 @@ export function App() {
           </>
         )}
         <ResizablePanel ref={mainEl} id={`pane-main-${gen}`} defaultSize={mainPct} style={{ flex: '1 1 0px' }} className="flex">
-          <main className="flex min-w-0 flex-1 flex-col bg-panel">
+          {/* The page never scrolls as a whole (only its own lists do): the panel around it scrolls, and a scrollIntoView or a
+              slightly taller page moved the header and the composer off screen. clip, unlike hidden, can't be scrolled by code. */}
+          <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-clip bg-panel">
             <ErrorBoundary where={view} resetKey={`${view}:${selectedWs}`}>
             {view === 'issues' ? (
               <IssuesPage leftCollapsed={left.collapsed} onExpandLeft={() => left.setCollapsed(false)} />

@@ -4,6 +4,10 @@ export default {
   'Progress': 'Progressi',
   'Last look: {t}': 'Ultima analisi: {t}',
   'Look across projects': 'Analizza i progetti',
+  'Learn': 'Impara',
+  'Global': 'Globale',
+  '# How I work\n\n# How the agent must work\n\n# Guidelines': '# Come lavoro\n\n# Come deve lavorare l\'agente\n\n# Linee guida',
+  'Not enough chats yet to learn from: talk to the agent a little more, then press it again.': 'Non ci sono ancora abbastanza chat da cui imparare: parla ancora un po\' con l\'agente, poi premi di nuovo.',
   "The last look didn't finish: {error}": "L'ultima analisi non è finita: {error}",
   'No agents to propose': 'Nessun agente da proporre',
   'When the same kind of work comes back (two landing pages, say), an expert agent with your rules for it shows up here.':

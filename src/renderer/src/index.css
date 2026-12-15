@@ -411,6 +411,31 @@ body {
 .cm-rte--fill > div:has(> .rte-content) { flex: 1; min-height: 0; overflow-y: auto; }
 /* The brief's own actions, at the right end of the toolbar */
 .cm-rte__actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+/* The toolbar floating over the text: a pill at the bottom center */
+.cm-rte--float.rte-root > .rte-toolbar {
+  position: absolute; top: auto; left: 50%; bottom: 16px; z-index: 20; transform: translateX(-50%);
+  height: auto; width: max-content; max-width: calc(100% - 32px); flex-wrap: nowrap; gap: 4px; padding: 6px 8px;
+  border: 1px solid var(--color-line-strong); border-radius: 14px; background: var(--color-raised);
+  box-shadow: 0 16px 40px -16px rgba(0, 0, 0, 0.7);
+}
+.cm-rte--float .cm-rte__actions { margin-left: 4px; padding-left: 8px; border-left: 1px solid var(--color-line-strong); }
+/* A narrow window: the floating bar scrolls sideways instead of being cut (no scrollbar drawn in the pill) */
+.cm-rte--float.rte-root > .rte-toolbar { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.cm-rte--float.rte-root > .rte-toolbar::-webkit-scrollbar { display: none; }
+.cm-rte--float.rte-root > .rte-toolbar > * { flex-shrink: 0; }
+/* The floating comments panel open: the text makes room for it, so it never covers a line */
+.cm-brief--side .cm-rte--page .rte-content .ProseMirror { padding-right: 400px; }
+/* A comment's pin at the end of its passage: a bubble (round, pointed at the bottom left) with the comment icon in a filled circle */
+.cm-comment-pin { display: inline-grid; place-items: center; width: 26px; height: 26px; margin-left: 6px; vertical-align: -7px; padding: 2px; border-radius: 9999px 9999px 9999px 3px;
+  background: var(--color-panel); border: 1.5px solid var(--color-line-strong, rgba(255,255,255,.16)); cursor: pointer; user-select: none; transition: border-color 120ms ease, transform 120ms ease; }
+.cm-comment-pin:hover { transform: translateY(-1px); }
+/* A passage located from its comment in the sidenav: highlighted for 2s */
+@keyframes cm-quote-flash { 0%, 70% { background: color-mix(in srgb, var(--aui-warning, #f5a524) 30%, transparent); } 100% { background: transparent; } }
+.cm-quote-flash { border-radius: 3px; animation: cm-quote-flash 2s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .cm-quote-flash { animation: none; background: color-mix(in srgb, var(--aui-warning, #f5a524) 30%, transparent); } }
+.cm-comment-pin.is-open { border-color: #3b82f6; }
+.cm-comment-pin__icon { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 9999px; background: #16a34a; color: #fff; }
+@media (prefers-reduced-motion: reduce) { .cm-comment-pin { transition: none; } .cm-comment-pin:hover { transform: none; } }
 /* A comment just picked from its passage: the background pulses for 2s */
 @keyframes cm-comment-flash { 0%, 50%, 100% { background-color: var(--color-panel); } 25%, 75% { background-color: color-mix(in srgb, var(--aui-warning, #f5a524) 22%, var(--color-panel)); } }
 .cm-comment-flash { animation: cm-comment-flash 2s ease-in-out; }
@@ -422,6 +447,89 @@ body {
 /* A passage an open comment is on */
 .cm-rte .cm-anchor { background: color-mix(in srgb, var(--aui-warning, #f5a524) 16%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--aui-warning, #f5a524) 55%, transparent); cursor: pointer; }
 .cm-rte--page .rte-content .ProseMirror { min-height: calc(100vh - 140px); padding: 20px 24px 30vh; }
+/* Room under the last line for the floating bar: stronger than the editor's own variant padding, which won over the rule above */
+.rte-root.cm-rte--page[data-variant] .rte-content .ProseMirror { padding-bottom: 120px; }
 
 /* The PR list: a card's preview at its end hands the wheel on to the list, instead of keeping it */
 .cm-pr-list .ui-ap__preview { overscroll-behavior: auto; }
+
+/* A comment's reply as rich text: no outline, the placeholder on the empty first line, lists tight */
+.cm-reply .ProseMirror { outline: none; }
+.cm-reply .ProseMirror p { margin: 0; }
+.cm-reply .ProseMirror ul, .cm-reply .ProseMirror ol { margin: 2px 0; padding-left: 1.25em; }
+.cm-reply .ProseMirror ul { list-style: disc; }
+.cm-reply .ProseMirror ol { list-style: decimal; }
+.cm-reply .ProseMirror li > p { margin: 0; }
+.cm-reply .ProseMirror p.is-editor-empty:first-child::before { content: attr(data-placeholder); float: left; height: 0; pointer-events: none; color: var(--color-mute); }
+
+/* A change of the planner's in the brief, waiting for the user: what came in green, what went out red and struck through, then ✓ / ✕ */
+.cm-change-add { background: color-mix(in srgb, var(--color-ok, #22c55e) 16%, transparent); color: color-mix(in srgb, var(--color-ok, #22c55e) 75%, var(--color-ink, #fff)); border-radius: 2px; }
+.cm-change-del { margin-right: 4px; padding: 0 2px; border-radius: 2px; background: color-mix(in srgb, var(--color-bad, #ef4444) 14%, transparent); color: color-mix(in srgb, var(--color-bad, #ef4444) 80%, var(--color-ink, #fff)); text-decoration: line-through; user-select: none; }
+.cm-change-actions { display: inline-flex; gap: 2px; margin-left: 6px; vertical-align: -3px; user-select: none; }
+.cm-change-btn { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; border: 1px solid var(--color-line-strong); background: var(--color-raised); cursor: pointer; }
+.cm-change-btn--ok { color: var(--color-ok, #22c55e); }
+.cm-change-btn--no { color: var(--color-bad, #ef4444); }
+.cm-change-btn:hover { background: var(--color-panel); }
+
+/* Plan mode Gantt: a wider column for the feature names */
+.cm-gantt .ui-pvac { --ui-pvac-name: 260px; }
+/* Pinch zoom: only the chart grows with --cm-zoom and scrolls inside the card; the axis label, the key and the names stay in view */
+.cm-gantt .ui-pvac__scroll { overflow-x: auto; overflow-y: hidden; }
+.cm-gantt .ui-pvac__body { min-width: calc(100% * var(--cm-zoom, 1)); }
+.cm-gantt .ui-pvac__axis, .cm-gantt .ui-pvac__foot { position: sticky; left: 0; width: 100cqw; }
+.cm-gantt .ui-pvac__name { position: sticky; left: 0; z-index: 2; margin-left: calc(-1 * var(--ui-pvac-pad)); padding-left: var(--ui-pvac-pad); background: var(--aui-surface, var(--ui-pvac-card)); }
+.cm-gantt .ui-pvac__row:is(:hover, [data-focus], [data-selected]) .ui-pvac__name { background-image: linear-gradient(var(--ui-pvac-hover), var(--ui-pvac-hover)); }
+/* Gantt tree: a feature's steps sit indented; a line runs down from the feature's icon to its last step and turns into it */
+.cm-gantt .ui-pvac__row[data-tree="child"] .ui-pvac__state,
+.cm-gantt .ui-pvac__row[data-tree="last"] .ui-pvac__state { margin-left: 52px; }
+.cm-gantt .ui-pvac__row[data-tree] .ui-pvac__name::before { content: ""; position: absolute; left: calc(var(--ui-pvac-pad) + 33.5px); width: 0; border-left: 1px solid var(--ui-pvac-faint); pointer-events: none; }
+.cm-gantt .ui-pvac__row[data-tree="parent"] .ui-pvac__name::before { top: calc(50% + 10px); bottom: 0; }
+.cm-gantt .ui-pvac__row[data-tree="child"] .ui-pvac__name::before { top: 0; bottom: 0; }
+.cm-gantt .ui-pvac__row[data-tree="last"] .ui-pvac__name::before { top: 0; height: 50%; width: 12px; border-bottom: 1px solid var(--ui-pvac-faint); border-bottom-left-radius: 6px; }
+.cm-gantt .ui-pvac__row[data-tree="last"] .ui-pvac__name::after { content: ""; position: absolute; top: calc(50% - 3px); left: calc(var(--ui-pvac-pad) + 40.5px); width: 5px; height: 5px; border-top: 1px solid var(--ui-pvac-faint); border-right: 1px solid var(--ui-pvac-faint); transform: rotate(45deg); pointer-events: none; }
+/* Scrolled sideways: the grid lines, "now", the finish lines and the links stop where the names start */
+.cm-gantt .ui-pvac__layer, .cm-gantt .ui-pvac__links { clip-path: inset(-60px -60px -60px var(--cm-scroll, 0px)); }
+/* Dimmed rows: their content fades, not the row – so the names keep a solid background over the bars passing under */
+.cm-gantt .ui-pvac__body[data-focus] .ui-pvac__row:not([data-lit]) { opacity: 1; }
+.cm-gantt .ui-pvac__body[data-focus] .ui-pvac__row:not([data-lit]) :is(.ui-pvac__name > *, .ui-pvac__track) { opacity: 0.45; }
+/* Gantt: an approved row's bars in green */
+.cm-gantt .ui-pvac__row[data-tone="success"] .ui-pvac__bar { --k-bg: color-mix(in srgb, var(--aui-green, #5fc88a) 18%, transparent); --k-edge: color-mix(in srgb, var(--aui-green, #5fc88a) 55%, transparent); }
+.cm-gantt .ui-pvac__row[data-tone="success"] .ui-pvac__ghost { border-color: color-mix(in srgb, var(--aui-green, #5fc88a) 55%, transparent); }
+.cm-gantt .ui-pvac__key[data-kind="success"]::before { background: color-mix(in srgb, var(--aui-green, #5fc88a) 18%, transparent); box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--aui-green, #5fc88a) 55%, transparent); }
+/* Gantt: approved steps show a green check; a feature with every doc approved is green as a whole */
+.cm-gantt .ui-pvac__row[data-tone="success"] .ui-pvac__icon { color: var(--aui-green, #5fc88a); }
+.cm-gantt .ui-pvac__row[data-tone="success"]:not([data-tree="child"]):not([data-tree="last"]) .ui-pvac__label { color: var(--aui-green, #5fc88a); }
+
+/* A small confetti burst (Gantt: a feature fully approved) */
+.cm-confetti { position: fixed; z-index: 60; width: 0; height: 0; pointer-events: none; }
+.cm-confetti > span { position: absolute; left: 0; top: 0; border-radius: 1px; opacity: 0; animation: cm-confetti 1100ms cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+@keyframes cm-confetti {
+  0% { opacity: 1; transform: translate(0, 0) rotate(0deg) scale(0.6); }
+  60% { opacity: 1; transform: translate(var(--dx), var(--dy)) rotate(var(--r)) scale(1); }
+  100% { opacity: 0; transform: translate(var(--dx), calc(var(--dy) + 40px)) rotate(calc(var(--r) * 1.4)) scale(1); }
+}
+/* Gantt: a feature's steps slide open under it and slide shut when it folds; the rows below follow */
+.cm-gantt .ui-pvac__row:is([data-tree="child"], [data-tree="last"]) { overflow: clip; animation: cm-gantt-row-in 220ms cubic-bezier(0.2, 0, 0, 1) both; }
+.cm-gantt .ui-pvac__row[data-leaving] { animation: cm-gantt-row-out 220ms cubic-bezier(0.2, 0, 0, 1) both; pointer-events: none; }
+@keyframes cm-gantt-row-in { from { height: 0; opacity: 0; } to { height: var(--ui-pvac-row); opacity: 1; } }
+@keyframes cm-gantt-row-out { from { height: var(--ui-pvac-row); opacity: 1; } to { height: 0; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .cm-gantt .ui-pvac__row:is([data-tree="child"], [data-tree="last"], [data-leaving]) { animation: none; } }
+
+/* Plan execution: the Cost Waterfall keeps the Diff Timeline's height – its steps scroll inside */
+.cm-exec .ui-cwf__body { max-height: 340px; overflow-y: auto; }
+/* Gantt: no expected finish (ETA line, its band) and no ahead/behind pill on the bars */
+.cm-gantt .ui-pvac__finish[data-kind="eta"], .cm-gantt .ui-pvac__gap, .cm-gantt .ui-pvac__diff { display: none; }
+/* Cost Waterfall: a step's name and model roll by together on hover (Marquee), never cut with … */
+.ui-cwf__roll { flex: 1; }
+.ui-cwf__roll .ui-cwf__title, .ui-cwf__roll .ui-cwf__model { display: inline; overflow: visible; max-width: none; text-overflow: clip; }
+.ui-cwf__roll .ui-cwf__model { margin-left: 6px; }
+/* Gantt: a step at work right now shimmers like a skeleton, so it is seen at a glance */
+.cm-gantt .ui-pvac__bar[data-kind="actual"][data-status="running"] {
+  background-image: linear-gradient(100deg, transparent 0%, transparent 30%, rgba(255, 255, 255, 0.22) 50%, transparent 70%, transparent 100%);
+  background-size: 150vw 100%;
+  background-repeat: repeat-x;
+  background-attachment: fixed;
+  animation: cm-gantt-shimmer 2.2s linear infinite;
+}
+@keyframes cm-gantt-shimmer { from { background-position: -50vw 0; } to { background-position: 100vw 0; } }
+@media (prefers-reduced-motion: reduce) { .cm-gantt .ui-pvac__bar[data-kind="actual"][data-status="running"] { animation: none; } }

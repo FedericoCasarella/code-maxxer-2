@@ -304,6 +304,10 @@ export type SendOptions = {
   batch?: { text: string; attachments?: Attachment[] }[]
   /** Plan mode: the agent proposes a plan and waits for approval before changing files */
   planFirst?: boolean
+  /** While the agent works: it reads this after its next step, without stopping the turn */
+  aside?: boolean
+  /** Internal: the user message is already in the chat (an aside the agent never read) */
+  shown?: boolean
 }
 
 export type ScheduledRun = {
@@ -375,7 +379,15 @@ export type Block =
     }
   | { kind: 'pipeline'; id: string; runId: string }
   /** Questions for the user (Decision Inbox: two answers each, plus a free reply). */
-  | { kind: 'ask'; id: string; questions: { id: string; title: string; detail?: string; primary: string; secondary: string }[]; /** Answered while the run waited (the "- question → answer" lines) */ answer?: string }
+  | {
+      kind: 'ask'; id: string; questions: { id: string; title: string; detail?: string; primary: string; secondary: string }[]; /** Answered while the run waited (the "- question → answer" lines) */ answer?: string
+      /** A secret the agent asks for (secret_request): one question, answered with a hidden field; the value never goes in the chat */
+      secret?: { name: string; file?: string }
+      /** The agent asks to work in another project of the sidebar: nothing is created there until the user allows it */
+      link?: { project: string; branch: string }
+      /** Asked by the guide's review (how the agent can do better): the answer refines the user's guide, no run waits */
+      guide?: boolean
+    }
   /** A plan proposed in this turn (card with approve). */
   | { kind: 'plan'; id: string; planId: string }
 
@@ -418,6 +430,7 @@ export type EngineEvent =
   | { type: 'plan'; plan: Plan }
   | { type: 'learning'; projectId: string }
   | { type: 'global-brain' }
+  | { type: 'user-guide' }
   /** Custom agents or a chat's skills changed (installed, saved, loaded by a mention). */
   | { type: 'agents' }
   | { type: 'security'; projectId: string }
@@ -600,6 +613,16 @@ export type Api = {
   decidePush(id: string, d: PushDecision): Promise<void>
   /** Answers questions a run is waiting on; false when no run waits (send them as a message then) */
   answerAsk(id: string, text: string): Promise<boolean>
+  /** The project's secrets: names only come back, values stay in the main process */
+  secrets: {
+    list(projectId: string): Promise<{ name: string; at: number }[]>
+    set(projectId: string, name: string, value: string): Promise<void>
+    delete(projectId: string, name: string): Promise<void>
+    /** The value typed in a secret_request card (null: the user skips it); false when no run waits */
+    answer(askId: string, value: string | null): Promise<boolean>
+  }
+  /** The user's answer to an agent asking to work in another project (project_link): false when no run waits */
+  answerLink(askId: string, allow: boolean): Promise<boolean>
   /** A wait on another branch's run: where it stands, or cancel it */
   /** Whether the database answers right now */
   dbOk(): Promise<boolean>
