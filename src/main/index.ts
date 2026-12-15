@@ -50,6 +50,7 @@ import * as automations from './engine/automations'
 import * as designer from './engine/designer'
 import * as planner from './engine/planner'
 import * as planExec from './engine/planExecution'
+import * as connectors from './engine/connectors'
 import { assistPipeline } from './engine/pipelineAssist'
 import { projectReport, REPORT_SCHEMA } from './engine/report'
 import * as skillstore from './engine/skillstore'
@@ -1166,6 +1167,8 @@ function handlers() {
   })
   // Plan mode: plans written up as a brief with the planner agent
   planner.setPlannerWiring({ emit, send: sendNow, stop: (wsId) => orch.stop(wsId) })
+  for (const m of ['list', 'save', 'remove', 'setEnabled', 'setTool', 'test', 'signIn', 'signOut'] as const)
+    ipcMain.handle(`connectors:${m}`, (_e, ...a: unknown[]) => (connectors[m] as (...x: unknown[]) => unknown)(...a))
   for (const m of ['list', 'create', 'update', 'remove', 'get', 'saveBrief', 'review', 'confirm', 'comments', 'resolveComment', 'addComment', 'reanalyzeComment', 'replyComment', 'deleteComment', 'applyComment', 'versions', 'changes', 'decideChange', 'gantt', 'saveNodeDoc', 'approveNode'] as const)
     ipcMain.handle(`planner:${m}`, (_e, ...a: unknown[]) => (planner[m] as (...x: unknown[]) => unknown)(...a))
   // Plan mode, execution: the features built on hidden branches, merged in the Gantt's order
@@ -1368,6 +1371,7 @@ app.whenReady().then(async () => {
     await pool.query(designer.DESIGNER_SCHEMA)
     await pool.query(planner.PLANNER_SCHEMA)
     await pool.query(planExec.EXECUTION_SCHEMA)
+    await pool.query(connectors.CONNECTORS_SCHEMA)
     await designer.splitDesignerChats().catch((e) => console.warn('[designer] split chats:', e.message))
     await pool.query(REPORT_SCHEMA)
     // No agent runs at launch: runs still marked "running" lost theirs (a crash, a forced quit) – they end as stopped
