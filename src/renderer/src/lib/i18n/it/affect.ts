@@ -636,4 +636,6 @@ export default {
   'The URL must start with https://': 'L\'URL deve iniziare con https://',
   'The sign-in timed out': 'L\'accesso è scaduto',
   'Sign-in cancelled': 'Accesso annullato',
+  "Automation created": "Automazione creata",
+  "Automation updated": "Automazione aggiornata"
 }

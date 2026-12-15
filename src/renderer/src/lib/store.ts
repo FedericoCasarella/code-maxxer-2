@@ -38,6 +38,8 @@ export type EditorTab = {
 export type Editors = { tabs: EditorTab[]; active: string | null }
 
 type State = {
+  /** An automation to open on the Automations page (set from a chat card), then cleared */
+  automationOpen: string | null
   view: View
   /** Design mode: the feature open on its board (null: the list) */
   designFeature: string | null
@@ -107,6 +109,7 @@ let state: State = {
   view: 'chat',
   designFeature: null,
   planId: null,
+  automationOpen: null,
   agents: [],
   folders: [],
   spaces: [],
@@ -701,6 +704,13 @@ export const actions = {
     const back = workWs && state.workspaces.some((w) => w.id === workWs) ? workWs : null
     if (back) void actions.selectWorkspace(back)
     else set({ view: 'chat', selectedWs: null })
+    },
+  /** The Automations page, open on this automation */
+  openAutomation(id: string) {
+    set({ view: 'automations', automationOpen: id })
+  },
+  automationOpened() {
+    set({ automationOpen: null })
   },
   async reloadPipelines() {
     set({ pipelines: await window.cm.listPipelines() })
