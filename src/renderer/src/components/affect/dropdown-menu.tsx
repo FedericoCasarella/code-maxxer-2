@@ -2,6 +2,7 @@
 
 import { t } from "@/lib/i18n";
 import { Marquee } from "../app/Marquee";
+import { Switch } from "./switch";
 
 import {
   createElement,
@@ -40,6 +41,8 @@ export type DropdownMenuItem = {
   checked?: boolean;
   /** How a choice is announced: one of a set (radio, the default) or on/off on its own (checkbox) */
   type?: "radio" | "checkbox";
+  /** code-maxxer: a checkbox shown as the affectUI Switch instead of a check */
+  switch?: boolean;
   /** Red text and icon, e.g. Delete */
   danger?: boolean;
   /** A keyboard shortcut on the right, e.g. "⌥⌘R" – shown only, wire the keys up yourself */
@@ -482,7 +485,11 @@ function MenuLevel({ id, items, empty, labelledBy, label, onPick, onClose, onBac
                     <ChevronIcon />
                   </span>
                 )}
-                {choice && (
+                {choice && item.switch ? (
+                  <span className="pointer-events-none flex shrink-0 items-center" aria-hidden="true">
+                    <Switch size="sm" checked={Boolean(item.checked)} readOnly tabIndex={-1} />
+                  </span>
+                ) : choice && (
                   <span className="ui-dm__check" aria-hidden="true">
                     {item.checked && <CheckIcon />}
                   </span>

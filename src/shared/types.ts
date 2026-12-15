@@ -308,6 +308,8 @@ export type SendOptions = {
   aside?: boolean
   /** Internal: the user message is already in the chat (an aside the agent never read) */
   shown?: boolean
+  /** Autonomo: the agent's questions (ask_user) take its recommended answers right away, the run never waits on them */
+  autonomous?: boolean
 }
 
 export type ScheduledRun = {
@@ -502,6 +504,8 @@ export type BrainEntry = {
   nodeId: string | null
   resolved: boolean
   createdAt: string
+  /** A lesson in use (the Learning panel's): it guides every run of the project */
+  learned?: boolean
 }
 
 export type Api = {
