@@ -348,6 +348,9 @@ function onEvent(e: EngineEvent) {
     case 'agents':
       void actions.reloadAgents()
       break
+    case 'pipelines':
+      void actions.reloadPipelines()
+      break
     case 'skills':
       set({ skillsTick: state.skillsTick + 1 })
       break
@@ -406,6 +409,8 @@ export const actions = {
     void window.cm.licenseStatus().then((license) => set({ license }))
     void window.cm.updateStatus().then((update) => set({ update }))
     void actions.reloadModels()
+    // Models released while the app is open join the pickers by themselves
+    setInterval(() => void window.cm.listModels().then((models) => models.length && set({ models })).catch(() => {}), 3600_000)
     const space = spaces.some((x) => x.id === state.space) ? state.space : spaces[0]?.id ?? 'personal'
     set({ projects, workspaces, pipelines, usage, agents, folders, spaces, space, selectedProject: projects.find((p) => p.spaceId === space)?.id ?? null })
   },

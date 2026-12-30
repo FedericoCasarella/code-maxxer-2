@@ -1,3 +1,4 @@
+import { notesArgs } from './projectNotes'
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -68,7 +69,7 @@ async function publicTitle(cwd: string, commits: { sha: string; subject: string 
   const out = await new Promise<string>((ok) => {
     const child = execFile(
       bin('claude'),
-      ['-p', '--model', 'haiku', '--output-format', 'text', '--tools', '', '--strict-mcp-config', '--setting-sources', 'project,local', '--disable-slash-commands', '--no-session-persistence'],
+      ['-p', '--model', 'haiku', '--output-format', 'text', '--tools', '', '--strict-mcp-config', '--setting-sources', 'project,local', '--disable-slash-commands', '--no-session-persistence', ...notesArgs(cwd)],
       { cwd, env: shellEnv(), maxBuffer: 1024 * 1024, timeout: 60_000 },
       (err, stdout) => ok(err ? '' : String(stdout))
     )

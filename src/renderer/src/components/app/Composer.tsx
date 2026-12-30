@@ -23,12 +23,8 @@ import { useAgentMention } from './AgentMention'
 import { SkillHighlights, useSkillSlash } from './SkillSlash'
 import { t } from '@/lib/i18n'
 
-export const MODELS = [
-  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
-  { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
-  { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' },
-  { id: 'claude-fable-5-2', label: 'Claude Fable 5.2' }
-]
+/** The model a chat starts with until the user picks one; the list itself comes from the main process */
+const DEFAULT_MODEL = 'claude-opus-5-5'
 const EFFORTS = [
   { id: 'low', label: 'Low' },
   { id: 'medium', label: 'Med' },
@@ -38,7 +34,7 @@ const EFFORTS = [
 type Prefs = { model: string; effort: SendOptions['effort']; mode: ExecMode; fullAccess: boolean; planFirst?: boolean; autonomous?: boolean }
 const PREFS_KEY = 'cm2.composer'
 export function loadPrefs(): Prefs {
-  const defaults: Prefs = { model: MODELS[0].id, effort: 'medium', mode: { kind: 'direct' }, fullAccess: true }
+  const defaults: Prefs = { model: DEFAULT_MODEL, effort: 'medium', mode: { kind: 'direct' }, fullAccess: true }
   try {
     const p = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '')
     // Settings saves only what it changes (e.g. just the default model): fill in the rest, never a prefs without a mode.

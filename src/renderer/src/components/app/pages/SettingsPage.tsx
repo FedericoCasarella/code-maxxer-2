@@ -202,7 +202,7 @@ function General() {
         </Row>
       </Group>
       <Group title={t('Tokens')} hint={t('Ways to spend less without losing quality.')}>
-        <SavedSwitch k="context:compact" label="Compact context" hint="Each request starts fresh with short notes of the earlier turns; the agent reads old turns back only when it needs them." />
+        <SavedSwitch off k="context:compact" label="Compact context" hint="Each request starts fresh with short notes of the earlier turns; the agent reads old turns back only when it needs them." />
         <SavedSwitch k="model:smallTasks" label="Cheapest model for small tasks" hint="Git operations asked in a few words (push, merge, commit…) run on Claude Haiku." />
       </Group>
       <Group title={t('Notifications')} hint={t('When a run ends or the agent asks you something, while you are in another app.')}>
@@ -237,9 +237,9 @@ function General() {
 }
 
 /** An on/off app setting kept in the database (on unless turned off). */
-function SavedSwitch({ k, label, hint }: { k: 'context:compact' | 'model:smallTasks' | 'notify:desktop' | 'notify:sound'; label: string; hint: string }) {
+function SavedSwitch({ k, label, hint, off }: { /** Off unless turned on */ off?: boolean; k: 'context:compact' | 'model:smallTasks' | 'notify:desktop' | 'notify:sound'; label: string; hint: string }) {
   const [on, setOn] = useState<boolean | null>(null)
-  useEffect(() => void window.cm.setting.get(k).then((v) => setOn(v !== false)), [k])
+  useEffect(() => void window.cm.setting.get(k).then((v) => setOn(off ? v === true : v !== false)), [k, off])
   return (
     <Row label={t(label)} hint={t(hint)}>
       {on === null ? (

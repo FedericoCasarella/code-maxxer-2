@@ -1,3 +1,4 @@
+import { notesArgs } from './projectNotes'
 import { execFile } from 'node:child_process'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, resolve, sep } from 'node:path'
@@ -226,7 +227,7 @@ export async function suggestMessage(root: string): Promise<string> {
   const out = await new Promise<string>((ok, fail) => {
     const child = execFile(
       bin('claude'),
-      ['-p', '--model', 'haiku', '--output-format', 'text', '--tools', '', '--strict-mcp-config', '--setting-sources', 'project,local', '--disable-slash-commands', '--no-session-persistence'],
+      ['-p', '--model', 'haiku', '--output-format', 'text', '--tools', '', '--strict-mcp-config', '--setting-sources', 'project,local', '--disable-slash-commands', '--no-session-persistence', ...notesArgs(root)],
       { cwd: root, env: shellEnv(), maxBuffer: 4 * 1024 * 1024, timeout: 90_000 },
       (err, stdout, stderr) => (err ? fail(new Error(String(stderr || '').trim() || err.message)) : ok(String(stdout)))
     )

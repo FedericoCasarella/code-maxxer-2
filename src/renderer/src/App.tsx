@@ -101,6 +101,37 @@ export function App() {
       window.removeEventListener('blur', end)
     }
   }, [])
+  // TEMP (dev only) – the right drawer's resize sometimes won't move: a press near a handle that misses it, or a drag
+  // on it that moves nothing, goes to the log with what was on top and the panes' numbers. Removed once found.
+  const moved = useRef(0)
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
+    let press: { x: number; y: number; moved: number; side: string } | null = null
+    const handles = () => [...document.querySelectorAll<HTMLElement>('.ui-rsz > .ui-rsz__handle')]
+    const desc = (n: Element | null) => (n ? `${n.tagName.toLowerCase()}.${String((n as HTMLElement).className).slice(0, 90)}` : '-')
+    const down = (e: PointerEvent) => {
+      const near = handles().find((h) => Math.abs(h.getBoundingClientRect().left - e.clientX) <= 8)
+      if (!near) return
+      if (!near.contains(e.target as Node)) {
+        const stack = document.elementsFromPoint(e.clientX, e.clientY).slice(0, 4).map(desc).join(' > ')
+        void window.cm.logError?.('rsz-diag', `miss at ${e.clientX},${e.clientY} w=${window.innerWidth} on top: ${stack}`)
+        return
+      }
+      press = { x: e.clientX, y: e.clientY, moved: moved.current, side: near.getBoundingClientRect().left > window.innerWidth / 2 ? 'right' : 'left' }
+    }
+    const up = (e: PointerEvent) => {
+      const p = press
+      press = null
+      if (!p || Math.abs(e.clientX - p.x) < 12 || moved.current !== p.moved) return
+      const g = document.querySelector('.ui-rsz')
+      const panes = g ? [...g.children].filter((c) => c.hasAttribute('data-rsz-panel')).map((c) => `${c.id}:${(c as HTMLElement).offsetWidth}`).join(' ') : '-'
+      const over = document.elementsFromPoint(e.clientX, e.clientY).slice(0, 3).map(desc).join(' > ')
+      void window.cm.logError?.('rsz-diag', `stuck ${p.side} drag ${p.x}->${e.clientX} w=${window.innerWidth} left=${JSON.stringify(localStorage.getItem('cm2.pane.left'))} right=${JSON.stringify(localStorage.getItem('cm2.pane.right'))} panes=${panes} resizing=${g?.hasAttribute('data-resizing')} up over: ${over}`)
+    }
+    window.addEventListener('pointerdown', down, true)
+    window.addEventListener('pointerup', up, true)
+    return () => (window.removeEventListener('pointerdown', down, true), window.removeEventListener('pointerup', up, true))
+  }, [])
   const leftEl = useRef<HTMLDivElement | null>(null)
   const mainEl = useRef<HTMLDivElement | null>(null)
   const rightEl = useRef<HTMLDivElement | null>(null)
@@ -126,6 +157,7 @@ export function App() {
     const side = activeSide.current
     if (!side || !sizes.length) return
     const raw = (sizes[side === 'left' ? 0 : sizes.length - 1] * panesPx()) / 100
+    moved.current++
     if (side === 'left') left.drag(raw)
     else right.drag(raw)
     // Keyboard steps: back in sync right away (a drag syncs when it ends).

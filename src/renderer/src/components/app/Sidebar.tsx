@@ -12,7 +12,7 @@ import { cn, timeAgo, timeAgoLabel } from '@/lib/utils'
 import { Kbd } from '../affect/kbd'
 import { EmptyState } from '../affect/empty-state'
 import { Spinner } from '../affect/spinner'
-import { ShimmerText } from '../affect/shimmer-loader'
+import { ShimmerText, Skeleton } from '../affect/shimmer-loader'
 import { Tooltip } from '../affect/tooltip'
 import { DropdownMenu } from '../affect/dropdown-menu'
 import { NewWorkspaceDialog } from './NewWorkspaceDialog'
@@ -431,11 +431,15 @@ export function ProjectAvatar({ p, className }: { p: Project; className?: string
 }
 
 /** The project's branches merged into its main branch, when its settings hide them: read now, every two minutes and on a settings change. */
-function useMergedBranches(projectId: string): Set<string> {
-  const [ids, setIds] = useState<Set<string>>(() => new Set())
+function useMergedBranches(projectId: string): Set<string> | null {
+  // null until the first read is back: the list waits for it instead of showing branches that then go away
+  const [ids, setIds] = useState<Set<string> | null>(null)
   useEffect(() => {
     let on = true
-    const load = () => void window.cm.project.merged?.(projectId).then((x) => on && setIds(new Set(x))).catch(() => {})
+    const load = () =>
+      void Promise.resolve(window.cm.project.merged?.(projectId))
+        .then((x) => on && setIds(new Set(x ?? [])))
+        .catch(() => on && setIds((cur) => cur ?? new Set()))
     load()
     const timer = setInterval(load, 120_000)
     const changed = (e: Event) => (e as CustomEvent).detail === projectId && load()
@@ -496,7 +500,7 @@ function ProjectRow({
   // Branches already there when the list first drew just show; one that arrives later (a new job, a fork) grows in
   const firstIds = useRef<Set<string> | null>(null)
   if (firstIds.current === null) firstIds.current = new Set(list.map((w) => w.id))
-  const shown = list.filter((w) => !merged.has(w.id) || w.status === 'running' || streaming.split(',').includes(w.id) || (view === 'chat' && w.id === selectedWs))
+  const shown = list.filter((w) => !merged?.has(w.id) || w.status === 'running' || streaming.split(',').includes(w.id) || (view === 'chat' && w.id === selectedWs))
   const commit = () => {
     setRenaming(false)
     const n = name.trim()
@@ -613,7 +617,9 @@ function ProjectRow({
 
       {open && (
         <div className="ml-[18px] mt-1 flex flex-col gap-1.5 border-l border-line pb-1 pl-2.5">
-          {shown.map((w) => (
+          {merged === null && list.length > 0
+            ? [0, 1, 2].map((i) => <Skeleton key={i} width="100%" height={36} radius={10} />)
+            : shown.map((w) => (
             <div key={w.id} className={firstIds.current?.has(w.id) ? undefined : 'cm-row-in'}>
               <BranchMenu ws={w}>
                 <WorkspaceCard className="w-full" ws={w} selected={view === 'chat' && w.id === selectedWs} />

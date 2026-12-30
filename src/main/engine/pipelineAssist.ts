@@ -1,5 +1,6 @@
-import type { Agent, Pipeline, PipelineNode } from '@shared/types'
+import type { Agent, NodeRole, Pipeline, PipelineNode } from '@shared/types'
 import { claudeText } from '../recon/scan'
+import { ROLES } from '@shared/pipelineEdit'
 
 /*
  * "AI Support" in the pipeline editor: the user asks in words ("add a node that…", "redesign this to…"),
@@ -11,16 +12,16 @@ const MODEL = 'claude-haiku-5-5'
 export type AssistTurn = { role: 'user' | 'assistant'; text: string }
 
 const SYSTEM = `You edit a code-maxxer pipeline: a chain of AI agents that run one after another on a coding task (plan, build, QA, review…).
-Each node is played by one of the AGENTS below (by agentId) and has a short label and its instructions (what this node must do).
+Each node has a role, a short label and its instructions (what this node must do), and is played by one of the AGENTS below (by agentId). Two roles have no agent: "script" (a shell command, in command; exit 0 passes) and "gate" (the user approves).
 Nodes run in array order. onFail (optional) is the id of an EARLIER node to loop back to when this node's check fails (e.g. QA → Build). maxLoops caps the loops.
 
 Answer with ONE JSON object and nothing else:
 {"reply": "<one or two short sentences for the user: what you changed, or your answer>", "pipeline": <the whole new pipeline, or null when nothing changes>}
-pipeline = {"name": string, "description": string, "maxLoops": number, "nodes": [{"id": string, "agentId": string, "label": string, "instructions": string, "onFail"?: string}]}
+pipeline = {"name": string, "description": string, "maxLoops": number, "nodes": [{"id": string, "role": "plan"|"spec"|"build"|"qa"|"review"|"security"|"ship"|"script"|"gate", "agentId"?: string, "command"?: string, "label": string, "instructions": string, "onFail"?: string}]}
 
 Rules:
 - Keep the ids of nodes you keep; new nodes get a new short id like "n_ab12cd".
-- agentId must be one of the AGENTS ids. Pick the agent whose role fits the step.
+- agentId must be one of the AGENTS ids. Pick the agent whose role fits the step. A step that checks work has the role review, qa or security, also when a custom agent plays it.
 - Instructions: concrete and short (1-3 sentences), imperative, about this step only.
 - Change only what was asked; keep the rest as it is.
 - If the request is unclear, ask in reply and set pipeline to null.`
@@ -30,7 +31,7 @@ export async function assistPipeline(draft: Pipeline, agents: Agent[], history: 
     name: draft.name,
     description: draft.description,
     maxLoops: draft.maxLoops,
-    nodes: draft.nodes.map((n) => ({ id: n.id, agentId: n.agentId, label: n.label, instructions: n.instructions, ...(n.onFail ? { onFail: n.onFail } : {}) }))
+    nodes: draft.nodes.map((n) => ({ id: n.id, role: n.role, agentId: n.agentId, ...(n.command ? { command: n.command } : {}), label: n.label, instructions: n.instructions, ...(n.onFail ? { onFail: n.onFail } : {}) }))
   }
   const prompt =
     `AGENTS:\n${agents.map((a) => `- ${a.id} (${a.role}): ${a.name}, ${a.description}`).join('\n')}\n\n` +
@@ -58,8 +59,10 @@ function normalize(draft: Pipeline, agents: Agent[], p: any): Pipeline {
   const seen = new Set<string>()
   const nodes: PipelineNode[] = []
   for (const raw of p.nodes as any[]) {
-    const agent = byId.get(String(raw?.agentId)) ?? agents.find((a) => a.role === raw?.role) ?? agents[0]
-    if (!agent) continue
+    const noAgent = raw?.role === 'script' || raw?.role === 'gate'
+    const agent = noAgent ? undefined : byId.get(String(raw?.agentId)) ?? agents.find((a) => a.role === raw?.role) ?? agents[0]
+    if (!noAgent && !agent) continue
+    const role: NodeRole = ROLES.includes(raw?.role) ? raw.role : agent!.role
     let id = String(raw?.id ?? '').replace(/[^\w-]/g, '').slice(0, 24)
     if (!id || seen.has(id)) id = `n_${Math.random().toString(36).slice(2, 8)}`
     seen.add(id)
@@ -67,9 +70,10 @@ function normalize(draft: Pipeline, agents: Agent[], p: any): Pipeline {
     nodes.push({
       ...(prev ?? {}),
       id,
-      agentId: agent.id,
-      role: agent.role,
-      label: String(raw?.label ?? agent.name).slice(0, 60),
+      agentId: agent?.id,
+      role,
+      command: role === 'script' ? String(raw?.command ?? prev?.command ?? '').slice(0, 500) : undefined,
+      label: String(raw?.label ?? agent?.name ?? role).slice(0, 60),
       instructions: String(raw?.instructions ?? '').slice(0, 2000),
       onFail: undefined
     })

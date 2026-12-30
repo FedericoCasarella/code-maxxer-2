@@ -11,7 +11,7 @@ import { existsSync, realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { execFile } from 'node:child_process'
 import { cp, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import type { AgentSession, EngineEvent, Message, Project, SendOptions } from '@shared/types'
+import type { AgentSession, EngineEvent, Message, Pipeline, Project, SendOptions } from '@shared/types'
 import { db, migrate, pool } from './db'
 import { startLocalDb, stopLocalDb } from './localdb'
 import { checkUpdate, installUpdate, snoozeUpdate, startUpdater, updateStatus } from './updater'
@@ -31,11 +31,12 @@ import { configureMcp, mcpInfo, rotateMcpToken, startExternalMcp } from './engin
 import { opencodeBin } from './engine/models'
 import { bin, shellEnv } from './engine/bins'
 import { promisify } from 'node:util'
-import { refitViewport, setShownBrowser, registerAppAction, setBrowserGuest, setPreviewViewport, startBrowserBridge } from './engine/browser'
+import { registerLessonGate } from './engine/lessonGate'
+import { bridge, refitViewport, setShownBrowser, registerAppAction, setBrowserGuest, setPreviewViewport, startBrowserBridge } from './engine/browser'
 import { registerRecon } from './recon'
 import { activeJobs } from './engine/jobs'
 import { approveChange, listChanges, rejectChange, setChangesEmitter } from './engine/changes'
-import { decide as decidePush, installPushHook, pushRequests, registerPushGate, revoke as revokePush, setPreAllowed } from './engine/pushGate'
+import { decide as decidePush, gateEnv, installPushHook, pushRequests, registerPushGate, revoke as revokePush, setAgentInTab, setPreAllowed } from './engine/pushGate'
 import { run } from './recon/ssh'
 import * as scm from './engine/scm'
 import * as plans from './engine/plans'
@@ -59,6 +60,7 @@ import { prewarmDictation, shutdownDictation, startDictation, stopDictation } fr
 import { saveAttachment } from './engine/attachments'
 import { designState, editDesign, startDesign } from './engine/design'
 import { LOGIN_NEEDED } from '@shared/types'
+import { editPipeline, pipelineChanges, pipelinePreview, samePipeline } from '@shared/pipelineEdit'
 import { loginState, setLoginEmitter, startClaudeLogin } from './engine/claudeAuth'
 import { clearDetecting, desktopAppDir, devState, isAppProject, markDetecting, previewOnPort, publishNote, setDevEmitter, startDevServer, startServices, stopAllDevServers, stopDevServer, stopOrphanPreviews } from './engine/devserver'
 import { detectPlan, savedPlan } from './engine/launch'
@@ -286,8 +288,8 @@ orch.setForkHandler(async (srcId, fork, opts) => {
   emit({ type: 'select', workspaceId: ws.id })
   // Claude keeps sessions per directory: copy it next to the new worktree, then fork it.
   const forkFrom = src.sessionId && (await copySessionTo(src.sessionId, src.worktreePath, wt.path)) ? src.sessionId : undefined
-  // The task as the orchestrator wrote it for the new branch: shown folded as its rewrite, after the copied conversation
-  void orch.send({ ...opts, workspaceId: ws.id, text: fork.prompt, forkFrom, batch: undefined, userMessageId: undefined, rewrittenBy: opts.model }, emit, MCP_SCRIPT).catch(() => {})
+  // The user's message runs there as they wrote it: it's already in the copied conversation
+  void orch.send({ ...opts, workspaceId: ws.id, forkFrom, userMessageId: undefined, shown: true, forked: { name: fork.name, others: fork.others ?? [] } }, emit, MCP_SCRIPT).catch(() => {})
   return { workspaceId: ws.id, branch: wt.branch }
 })
 
@@ -466,7 +468,9 @@ function handlers() {
   terminal.setTerminalWiring(emit)
   // The project's secrets: in its shells as environment variables
   const projectOf = async (wsId: string) => (await db.workspaces()).find((w) => w.id === wsId)?.projectId
-  terminal.setTerminalEnv(async (wsId) => secrets.secretEnv(await projectOf(wsId)))
+  // and what the push and main gate needs: an agent runs commands there too
+  terminal.setTerminalEnv(async (wsId, tab) => ({ ...(await secrets.secretEnv(await projectOf(wsId))), ...gateEnv(shellEnv(), wsId, bridge), CM2_TAB: tab }))
+  setAgentInTab(terminal.agentInTab)
   ipcMain.handle('secrets:list', (_e, projectId: string) => secrets.listSecrets(projectId))
   ipcMain.handle('secrets:set', (_e, projectId: string, name: string, value: string) => secrets.setSecret(projectId, name, value))
   ipcMain.handle('secrets:delete', (_e, projectId: string, name: string) => secrets.removeSecret(projectId, name))
@@ -628,6 +632,7 @@ function handlers() {
   registerRecon(ipcMain, emit)
   installPushHook()
   registerPushGate(emit)
+  registerLessonGate()
   plans.setPlanEmitter(emit)
   // Lessons imported by the agent (MCP): refresh the Learning panel.
   registerAppAction('learning_changed', async (_ws, a) => (emit({ type: 'learning', projectId: String(a?.projectId ?? '') }), { text: 'ok' }))
@@ -637,6 +642,7 @@ function handlers() {
   loops.setLoopsEmitter(emit)
   // Lessons proposed before the current rules: no repeats, technical ones become the agent's notes.
   setTimeout(() => void learning.tidyAll(), 5000)
+  learning.startLearning()
   ipcMain.handle('skills:forChat', (_e, wsId: string) => skillstore.chatSkills(pool, wsId))
   ipcMain.handle('skills:detach', async (_e, wsId: string, skillId: string) => {
     await pool.query('delete from workspace_skills where workspace_id=$1 and skill_id=$2', [wsId, skillId])
@@ -789,6 +795,48 @@ function handlers() {
       )
     const r = await linkProject(p.wsId, p.x)
     return orch.answerAsk(askId, r.error ? `Linking failed: ${r.text}` : `The user allowed it. ${r.text}`)
+  })
+  // Library pipelines, from a chat: the agent proposes, the user sees what changes and approves; only then it is saved
+  const pendingPipelines = new Map<string, { before: Pipeline; after: Pipeline }>()
+  registerAppAction('pipeline_read', async (_ws, a) => {
+    const all = await db.pipelines()
+    const want = String(a.pipeline ?? '').trim().toLowerCase()
+    if (!want) return { text: all.map((p) => `${p.id}: ${p.name} (${p.nodes.map((n) => n.label).join(' → ')})`).join('\n') }
+    const p = all.find((x) => x.id.toLowerCase() === want) ?? all.find((x) => x.name.toLowerCase() === want)
+    if (!p) return { text: `No library pipeline "${a.pipeline}". There are: ${all.map((x) => x.id).join(', ')}.`, error: true }
+    const agents = await db.agents()
+    const nodes = p.nodes.map(({ x: _x, y: _y, agentId, ...n }) => ({ ...n, ...(agentId ? { agent: agentId } : {}) }))
+    return {
+      text: `${JSON.stringify({ id: p.id, name: p.name, description: p.description, maxLoops: p.maxLoops, nodes }, null, 1)}\n\nAGENTS:\n` +
+        agents.map((x) => `- ${x.handle ? `@${x.handle}` : x.id} (${x.role}): ${x.description}`).join('\n')
+    }
+  })
+  registerAppAction('pipeline_edit', async (wsId, a) => {
+    if (await planExec.isExecBranch(wsId).catch(() => false)) return { text: 'Nobody can approve it while a plan runs: leave the library pipelines as they are.', error: true }
+    const before = await db.pipeline(String(a.pipeline ?? ''))
+    if (!before || before.flash) return { text: `No library pipeline "${a.pipeline}". Read them with mcp__cm2__pipeline_read.`, error: true }
+    const agents = await db.agents()
+    const r = editPipeline(before, agents, a)
+    if ('error' in r) return { text: `Not proposed: ${r.error}`, error: true }
+    const changes = pipelineChanges(before, r.pipeline, agents)
+    if (!changes.length) return { text: 'That is how the pipeline is already: nothing to change.' }
+    const id = orch.openPipelineAsk(wsId, { name: before.name, nodes: pipelinePreview(before, r.pipeline, agents), changes })
+    pendingPipelines.set(id, { before, after: r.pipeline })
+    return { text: id }
+  })
+  ipcMain.handle('pipelines:editAnswer', async (_e, askId: string, approve: boolean) => {
+    const p = pendingPipelines.get(askId)
+    const info = orch.askInfo(askId)
+    if (!p || !info?.pipeline || !info.waiting) return false
+    pendingPipelines.delete(askId)
+    if (!approve) return orch.answerAsk(askId, `The user did NOT approve the change: "${p.before.name}" stays as it was. Do not propose it again unless they ask.`)
+    // Edited in the meantime (the Pipelines page, another chat): approving must not undo that
+    const now = await db.pipeline(p.before.id)
+    if (!now || !samePipeline(now, p.before))
+      return orch.answerAsk(askId, `Not saved: "${p.before.name}" ${now ? 'was changed' : 'was deleted'} while this waited. Read it again with mcp__cm2__pipeline_read and propose the change on how it is now.`)
+    await db.savePipeline(p.after)
+    emit({ type: 'pipelines' })
+    return orch.answerAsk(askId, `The user approved it: "${p.after.name}" is saved (${p.after.nodes.map((n) => n.label).join(' → ')}). It applies from the next run; a run already going keeps its steps.`)
   })
   ipcMain.handle('projects:link', async (_e, id: string, other: string, on: boolean) => {
     await db.linkProjects(id, other, on)

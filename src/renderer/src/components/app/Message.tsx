@@ -117,10 +117,10 @@ export const MessageView = memo(function MessageView({ m, pushes = NO_PUSHES }: 
   const orphan = (i: number) => {
     const b = m.blocks[i]
     if (b.kind !== 'ask' || b.answer !== undefined) return false
-    const call = m.blocks.slice(0, i).reverse().find((x) => x.kind === 'tool' && /^mcp__cm2__(ask_user|secret_request|project_link)$/.test(x.name))
+    const call = m.blocks.slice(0, i).reverse().find((x) => x.kind === 'tool' && /^mcp__cm2__(ask_user|secret_request|project_link|pipeline_edit)$/.test(x.name))
     return call?.kind === 'tool' && call.status === 'error'
   }
-  const visible = m.blocks.filter((b, i) => !orphan(i) && !(b.kind === 'tool' && (b.name === 'mcp__cm2__pipeline_step' || b.name === 'mcp__cm2__ask_user' || b.name === 'mcp__cm2__secret_request' || b.name === 'mcp__cm2__route_explain' || b.name.startsWith('mcp__cm2__plan_'))))
+  const visible = m.blocks.filter((b, i) => !orphan(i) && !(b.kind === 'tool' && (b.name === 'mcp__cm2__pipeline_step' || b.name === 'mcp__cm2__ask_user' || b.name === 'mcp__cm2__secret_request' || b.name === 'mcp__cm2__pipeline_edit' || b.name === 'mcp__cm2__route_explain' || b.name.startsWith('mcp__cm2__plan_'))))
   // Why it went this way, in one line: sentient's choice, or a small task sent to the cheapest model.
   const routeTool = m.blocks.find((b): b is Extract<Block, { kind: 'tool' }> => b.kind === 'tool' && b.name === 'mcp__cm2__route_explain')
   const routeWhy = (routeTool?.input as any)?.reason as string | undefined
@@ -309,6 +309,13 @@ function BlockView({ b }: { b: Block }) {
       return <WatchAlert b={b} />
     case 'handoff':
       return <HandoffNote b={b} />
+    case 'notice':
+      return (
+        <div className="cm-in flex items-start gap-1.5 text-[12px] leading-[1.45] text-mute">
+          <RotateCw size={13} className="mt-px shrink-0" />
+          <span>{t(b.text)}</span>
+        </div>
+      )
   }
 }
 

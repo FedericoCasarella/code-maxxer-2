@@ -134,7 +134,7 @@ const running = new Set<string>()
 export async function reviewLoop(ws: Workspace, run: PipelineRunState, p: Pipeline, messageId: string) {
   if (run.status !== 'completed' && run.status !== 'failed') return
   // Part of auto-learning: same switch.
-  if (!(await db.getSetting<boolean>(`learn:project:${ws.projectId}`))) return
+  if ((await db.getSetting<boolean>(`learn:project:${ws.projectId}`)) === false) return
   if (running.has(run.runId)) return
   running.add(run.runId)
   try {
@@ -146,10 +146,10 @@ export async function reviewLoop(ws: Workspace, run: PipelineRunState, p: Pipeli
     const active = (await pool.query(`select * from loop_tweaks where project_id=$1 and pipeline_id=$2 and status='active'`, [ws.projectId, p.id])).rows
     const review = await strategist({ task: run.task ?? '', pipeline: p, stats, past, active, onClaude: providerOf(run.model ?? '') === 'claude' }, ws.worktreePath)
     const id = randomUUID()
-    // The user's own words, not the task the orchestrator rewrote for the loop.
+    // The user's message, not a notice of the app or a rewording from an old chat
     const msgs = await db.messages(ws.id)
     const at = msgs.findIndex((m) => m.id === messageId)
-    const asked = [...msgs.slice(0, at < 0 ? msgs.length : at)].reverse().find((m) => m.role === 'user' && m.text !== run.task)
+    const asked = [...msgs.slice(0, at < 0 ? msgs.length : at)].reverse().find((m) => m.role === 'user' && !m.rewrittenBy && !m.notice)
     const title = asked && asked.role === 'user' ? asked.text : run.task ?? ''
     await pool.query(
       `insert into loop_reviews(id, project_id, workspace_id, message_id, pipeline_id, pipeline_name, run_id, task, verdict, summary, stats, advice)

@@ -118,6 +118,7 @@ const api: Omit<Api, 'recon' | 'scm' | 'design' | 'learning' | 'brainAll' | 'aut
     answer: (askId, value) => ipcRenderer.invoke('secrets:answer', askId, value)
   },
   answerLink: (askId, allow) => ipcRenderer.invoke('projects:linkAnswer', askId, allow),
+  answerPipelineEdit: (askId, approve) => ipcRenderer.invoke('pipelines:editAnswer', askId, approve),
   dbOk: () => ipcRenderer.invoke('db:ok'),
   watchState: (id) => ipcRenderer.invoke('watch:state', id),
   cancelWatch: (id) => ipcRenderer.invoke('watch:cancel', id),

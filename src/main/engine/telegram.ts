@@ -160,14 +160,14 @@ async function handleEvent(e: EngineEvent) {
   // A question asked mid-run (the run waits for it): to Telegram right away, not at the end of the turn
   if (e.type === 'message' && e.message.role === 'assistant' && !e.message.done) {
     const ask = e.message.blocks.find((b): b is Extract<typeof b, { kind: 'ask' }> => b.kind === 'ask' && !b.answer)
-    if (ask && !ask.secret && once(`ask:${ask.id}`)) await startQuestions(e.workspaceId, ask.id, (await where(e.workspaceId)).label, ask.questions)
+    if (ask && !ask.secret && !ask.pipeline && once(`ask:${ask.id}`)) await startQuestions(e.workspaceId, ask.id, (await where(e.workspaceId)).label, ask.questions)
     return
   }
   if (e.type === 'message' && e.message.role === 'assistant' && e.message.done && once(`msg:${e.message.id}`)) {
     const m = e.message
     const { label } = await where(e.workspaceId)
     const ask = m.blocks.find((b): b is Extract<typeof b, { kind: 'ask' }> => b.kind === 'ask' && !b.answer)
-    if (ask) return !ask.secret && once(`ask:${ask.id}`) ? startQuestions(e.workspaceId, ask.id, label, ask.questions) : undefined
+    if (ask) return !ask.secret && !ask.pipeline && once(`ask:${ask.id}`) ? startQuestions(e.workspaceId, ask.id, label, ask.questions) : undefined
     if (m.blocks.some((b) => b.kind === 'plan')) return // the plan event sends its own card
     const text = textOf(m)
     if (mirror.delete(e.workspaceId)) {

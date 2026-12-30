@@ -6,6 +6,7 @@ import { db } from '../db'
 import { randomBytes } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
 import type { EngineEvent } from '@shared/types'
+import { retried, within } from '@shared/within'
 
 /*
  * The built-in browser (a <webview> in the right drawer) driven by the agent.
@@ -306,7 +307,17 @@ async function shot(wc: WebContents, ws: string, caption: string) {
   if (h) caption = `${caption} · ${h.label}`
   // The page renders at its real size (only scaled in CSS), so the capture is the whole viewport at its real layout
   if (viewLabel) caption = `${caption} · ${viewLabel}`
-  const img = await wc.capturePage()
+  // Chromium sometimes never answers a capture while the page is being drawn again: asked again, it does
+  const img = await retried(
+    async () => {
+      const i = await wc.capturePage()
+      if (i.isEmpty()) throw new Error('The page has not been drawn yet')
+      return i
+    },
+    { times: 3, ms: 4000, text: 'The page gave no picture in 4 seconds', between: () => (wc.invalidate(), sleep(400)) }
+  ).catch((e) => {
+    throw new Error(`No screenshot after 3 tries (${e.message}). Go on with the other checks and take it again once, later.`)
+  })
   const max = viewLabel || h ? 1600 : 1100
   const small = img.getSize().width > max ? img.resize({ width: max }) : img
   const png = small.toPNG()
@@ -324,7 +335,8 @@ async function act(ws: string, action: string, a: any): Promise<Result> {
     case 'navigate': {
       let url = String(a.url ?? '')
       if (!/^[a-z]+:\/\//i.test(url)) url = (/^(localhost|127\.|\[::1\])/.test(url) ? 'http://' : 'https://') + url
-      await wc.loadURL(url).catch(() => {})
+      // A page that never finishes loading (a stream, a stuck request) is still a page to look at
+      await within(wc.loadURL(url), 20_000, 'Still loading').catch(() => {})
       await waitLoad(wc)
       return { text: `Loaded ${wc.getURL()} — "${wc.getTitle()}". Call browser_read to see the page.` }
     }
@@ -393,7 +405,7 @@ async function act(ws: string, action: string, a: any): Promise<Result> {
 }
 
 /** App features the cm2 MCP server can call (security scans, server access…): name → handler. */
-type AppAction = (ws: string, args: any) => Promise<{ text: string; error?: boolean }>
+type AppAction = (ws: string, args: any) => Promise<{ text: string; error?: boolean; [more: string]: unknown }>
 const appActions = new Map<string, AppAction>()
 export const registerAppAction = (name: string, fn: AppAction) => appActions.set(name, fn)
 /** A chat's agent turn ended (stopped: the user interrupted or steered it): features close what the turn left open. */
@@ -417,7 +429,7 @@ export function startBrowserBridge(e: (ev: EngineEvent) => void): Promise<void> 
         const { ws, action, args } = JSON.parse(body)
         const fn = req.url === '/app' ? appActions.get(String(action)) : null
         if (req.url === '/app' && !fn) throw new Error(`Unknown action ${action}`)
-        const r = fn ? await fn(String(ws), args ?? {}) : await act(String(ws), String(action), args ?? {})
+        const r = fn ? await fn(String(ws), args ?? {}) : await within(act(String(ws), String(action), args ?? {}), 60_000, `The browser did not finish "${action}" in 60 seconds. Open the page again with browser_navigate and retry once.`)
         res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(r))
       } catch (err: any) {
         res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ text: `Error: ${err.message}`, error: true }))

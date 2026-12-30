@@ -255,10 +255,12 @@ export function JobsPanel() {
         <EmptyState bare icon={<Activity size={18} />} title={t('Nothing running')} text={t('Agents, pipelines, deploys and scans show up here while they work.')} />
       </div>
     )
+  // Back at work before it finished folding away (the next model of a pipeline starts at once): one card, the live one
+  const folding = leaving.filter((x, i) => !jobs?.some((y) => y.job.id === x.job.id) && leaving.findIndex((y) => y.job.id === x.job.id) === i)
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
-      {[...(jobs ?? []), ...leaving].map(({ job, props, run }) => (
-        <div key={job.id} className="cm-job-wrap" data-leaving={leaving.some((x) => x.job.id === job.id) ? '' : undefined}>
+      {[...(jobs ?? []), ...folding].map(({ job, props, run }) => (
+        <div key={job.id} className="cm-job-wrap" data-leaving={folding.some((x) => x.job.id === job.id) ? '' : undefined}>
         {run ? (
           <PipelineRelay
             run={run}

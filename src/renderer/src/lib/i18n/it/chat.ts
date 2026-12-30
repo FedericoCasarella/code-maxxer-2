@@ -1,5 +1,8 @@
 // Chat: messages, timeline, plans, pipeline handoff, queue, @agents, model picker.
 export default {
+  // Question cards: files with a free reply
+  attached: 'allegati',
+  'See the attached files.': 'Vedi i file allegati.',
   'Small task: it ran on {model} to save tokens.': 'Compito piccolo: l’ha fatto {model} per risparmiare token.',
   '1 step': '1 passaggio',
   '{n} steps': '{n} passaggi',
@@ -277,5 +280,23 @@ export default {
   'The run is over: nothing was linked': 'Il run è finito: non è stato collegato niente',
   'The agent asks to create the branch {branch} in {project} and to change it.': "L'agente chiede di creare il ramo {branch} in {project} e di modificarlo.",
   'Do not allow': 'Non consentire',
+  'Change the pipeline {name}?': 'Modificare la pipeline {name}?',
+  'Saved: it applies from the next run': 'Salvata: vale dal prossimo run',
+  'Not approved': 'Non approvata',
+  'Not saved: the pipeline was changed in the meantime': 'Non salvata: nel frattempo la pipeline è cambiata',
+  'The run is over: the pipeline was not changed': 'Il run è finito: la pipeline non è stata modificata',
+  'Do not change': 'Non modificare',
+  'New step: {node}': 'Nuovo passo: {node}',
+  'Step removed: {node}': 'Passo rimosso: {node}',
+  'Step changed: {node}': 'Passo modificato: {node}',
+  'Step moved: {node}': 'Passo spostato: {node}',
+  'Pipeline {node}': 'Pipeline {node}',
+  'New name: {name}': 'Nuovo nome: {name}',
+  'New description: {text}': 'Nuova descrizione: {text}',
+  'Agent: {name}': 'Agente: {name}',
+  'Command: {command}': 'Comando: {command}',
+  'If it fails': 'Se fallisce',
+  'If it fails, back to {node}': 'Se fallisce, torna a {node}',
+  'If it fails, it no longer goes back': 'Se fallisce, non torna più indietro',
   'The agent was closed by a signal (code {code}), not by you: often a kill or pkill in one of its own commands.': "L'agente è stato chiuso da un segnale (codice {code}), non da te: spesso un kill o pkill in uno dei suoi comandi.",
 } satisfies Record<string, string>

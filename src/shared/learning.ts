@@ -195,3 +195,7 @@ export type GlobalBrainApi = {
   /** The user's answer to a question the guide's review asked in a chat */
   answerGuide(askId: string, text: string): Promise<boolean>
 }
+
+/** The user may be laying down a standing rule ("mai unire su main", "from now on …"): worth a review even when the run did nothing. */
+export const statesRule = (text: string): boolean =>
+  /(^|[^\p{L}])(mai+|sempre|regol[ae]|d'ora in (poi|avanti)|da ora in (poi|avanti)|ricorda(ti|telo)?|ti (ho|avevo) (già )?detto|non .{1,60} più|never|always|rules?|from now on|remember|i told you|don't ever)(?=$|[^\p{L}])/iu.test(text)

@@ -10,9 +10,11 @@ import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'nod
 import { homedir } from 'node:os'
 import pg from 'pg'
 import type { Pipeline, PipelineRunState } from '@shared/types'
+import { bypassOf, bypassText } from '@shared/mainGuard'
 import { searchTurns, turnDetail, turnsOf } from '@shared/turns'
 import { applyStep, newRunState } from '../engine/pipelines'
 import { join } from 'node:path'
+import { post } from './bridge'
 import { designGaps } from '../engine/designGate'
 import { attach, chatSkills, fetchSkill, skillRow, slugify, storeSkill } from '../engine/skillstore'
 
@@ -35,6 +37,8 @@ const mark = (step: { node: string; status: 'running' | 'passed' | 'failed'; not
 
 function shell(command: string, timeoutMs = 15 * 60_000): Promise<{ code: number; out: string; ms: number }> {
   const t0 = Date.now()
+  const around = bypassOf(command)
+  if (around) return Promise.resolve({ code: 1, out: bypassText(around), ms: 0 })
   return new Promise((res) =>
     execFile(process.env.SHELL || '/bin/zsh', ['-lc', command], { cwd: process.env.CM2_WORKTREE || process.cwd(), timeout: timeoutMs, maxBuffer: 20 * 1024 * 1024, env: process.env }, (e, so, se) =>
       res({ code: e ? (typeof (e as any).code === 'number' ? (e as any).code : 1) : 0, out: `${so ?? ''}${se ?? ''}`, ms: Date.now() - t0 })
@@ -176,25 +180,14 @@ async function otherProject(q: string): Promise<{ id: string; name: string; path
 async function app(action: string, args: unknown): Promise<string> {
   const url = process.env.CM2_BRIDGE_URL
   if (!url) return 'Not available'
-  const res = await fetch(`${url}/app`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-cm2-token': process.env.CM2_BRIDGE_TOKEN ?? '' },
-    body: JSON.stringify({ ws: WS, action, args })
-  })
-  const r = await res.json()
-  return r.text
+  return (await post(`${url}/app`, process.env.CM2_BRIDGE_TOKEN ?? '', { ws: WS, action, args })).text
 }
-const APP_ACTIONS = new Set(['recon', 'security_status', 'security_scan', 'security_update', 'env_info', 'env_exec', 'env_files', 'env_upload', 'automation_list', 'automation_save', 'automation_run', 'automation_pause', 'deploy_start', 'deploy_status', 'deploy_progress', 'terminal_run', 'terminal_read', 'branch_watch', 'db_list', 'db_schema', 'db_query', 'design_board_add', 'design_generate', 'design_link', 'design_artifact', 'design_stack_note', 'plan_brief_read', 'plan_brief_write', 'plan_runs', 'plan_comment', 'plan_comment_update', 'plan_comment_reply', 'plan_review_done', 'plan_gantt_read', 'plan_estimate_data', 'plan_feature_save', 'plan_feature_delete', 'plan_gantt_done'])
+const APP_ACTIONS = new Set(['recon', 'security_status', 'security_scan', 'security_update', 'env_info', 'env_exec', 'env_files', 'env_upload', 'automation_list', 'automation_save', 'automation_run', 'automation_pause', 'deploy_start', 'deploy_status', 'deploy_progress', 'pipeline_read', 'lessons_check', 'terminal_run', 'terminal_read', 'branch_watch', 'db_list', 'db_schema', 'db_query', 'design_board_add', 'design_generate', 'design_link', 'design_artifact', 'design_stack_note', 'plan_brief_read', 'plan_brief_write', 'plan_runs', 'plan_comment', 'plan_comment_update', 'plan_comment_reply', 'plan_review_done', 'plan_gantt_read', 'plan_estimate_data', 'plan_feature_save', 'plan_feature_delete', 'plan_gantt_done'])
 
 async function browser(action: string, args: unknown): Promise<{ text: string; image?: string; error?: boolean }> {
   const url = process.env.CM2_BRIDGE_URL
   if (!url) return { text: 'Browser not available', error: true }
-  const res = await fetch(`${url}/browser`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-cm2-token': process.env.CM2_BRIDGE_TOKEN ?? '' },
-    body: JSON.stringify({ ws: WS, action, args })
-  })
-  return res.json()
+  return post(`${url}/browser`, process.env.CM2_BRIDGE_TOKEN ?? '', { ws: WS, action, args })
 }
 
 const TOOLS = [
@@ -227,15 +220,14 @@ const TOOLS = [
       '(main, develop …) and files must change, or when the request is a separate task from what this branch is for. ' +
       'base "integration" (default): the new branch starts from the integration branch, clean – for a separate task. ' +
       'base "current": it starts from this branch as it is (uncommitted changes carry over) – only when the task builds on this branch\'s work. ' +
-      'code-maxxer opens a new chat that inherits this one and runs `prompt` there. After calling it, stop: reply with one short line, do not do the work here.',
+      'code-maxxer opens a new chat that inherits this one and runs the user\'s message there, exactly as they wrote it: you don\'t reword it. After calling it, stop: reply with one short line, do not do the work here.',
     inputSchema: {
       type: 'object',
       properties: {
         name: { type: 'string', description: 'Branch name, e.g. feat/dark-mode' },
-        prompt: { type: 'string', description: 'What to do in the new branch' },
         base: { type: 'string', enum: ['integration', 'current'], description: 'Where the new branch starts: the integration branch (default) or this branch' }
       },
-      required: ['name', 'prompt']
+      required: ['name']
     }
   },
   {
@@ -489,6 +481,26 @@ const TOOLS = [
       'Search the lessons this project learned from earlier runs (approved by the user). Call it before a task with a few words about what you are about to do ' +
       '(area, file, kind of change) and follow the lessons that apply. Returns at most 10 short lines.',
     inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] }
+  },
+  {
+    name: 'lessons_check',
+    description:
+      "Check your finished work against the user's lessons, before your last message in any turn that changed something: one verdict per lesson, by its number in the list you got. " +
+      'Look at what you really did (the diff, the page), not at what you meant to do. broken: fix it, then check again.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        checks: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: { n: { type: 'number' }, verdict: { type: 'string', enum: ['followed', 'broken', 'not_applicable'] }, how: { type: 'string', description: 'How you know, a few words' } },
+            required: ['n', 'verdict', 'how']
+          }
+        }
+      },
+      required: ['checks']
+    }
   },
   {
     name: 'brain_read',
@@ -957,13 +969,12 @@ const TOOLS = [
     name: 'pipeline_flash',
     description:
       'Sentient mode only: for a small, contained change, put together a pipeline for this task only (not saved in the library) with just the steps it needs, ' +
-      'e.g. Build then a script check. It starts when your turn ends. 1 to 4 nodes; a check node (qa, review, security, script) can send the work back to an earlier node with on_fail. ' +
+      'e.g. Build then a script check. It starts when your turn ends, on the user\'s message exactly as they wrote it: the nodes say how to work, never a new version of the request. 1 to 4 nodes; a check node (qa, review, security, script) can send the work back to an earlier node with on_fail. ' +
       'Prefer a script node (role "script" with the repo\'s own command, e.g. "npm run typecheck && npm test") over a qa agent when the repo has a command that proves the change: it runs with no AI and costs no tokens.',
     inputSchema: {
       type: 'object',
       properties: {
         name: { type: 'string', description: 'Short name, e.g. "Change the dev port"' },
-        task: { type: 'string', description: "The task, complete and self-contained, written in the user's language" },
         nodes: {
           type: 'array',
           minItems: 1,
@@ -974,30 +985,69 @@ const TOOLS = [
               role: { type: 'string', enum: ['plan', 'spec', 'build', 'qa', 'review', 'security', 'ship', 'script', 'gate'] },
               label: { type: 'string' },
               command: { type: 'string', description: 'Script nodes only: the shell command run in the branch folder; exit 0 passes' },
-              instructions: { type: 'string', description: 'What this step does, in one or two sentences' },
+              instructions: { type: 'string', description: 'How this step works, in one or two sentences; nothing the user did not ask for' },
               on_fail: { type: 'number', description: 'For a check: index (0-based) of the node to go back to when it fails' }
             },
             required: ['role', 'label', 'instructions']
           }
         }
       },
-      required: ['name', 'task', 'nodes']
+      required: ['name', 'nodes']
+    }
+  },
+  {
+    name: 'pipeline_read',
+    description: "The library pipelines (id, name, steps); with pipeline (an id or a name), that one in full: its nodes, and the agents that can play a step.",
+    inputSchema: { type: 'object', properties: { pipeline: { type: 'string' } } }
+  },
+  {
+    name: 'pipeline_edit',
+    description:
+      'Propose a change to a library pipeline, for every future run of it. Only when the user asks for it. Read it first with pipeline_read. ' +
+      'The user sees what changes in the chat and approves it: the call waits for the answer, and nothing is saved without their yes. ' +
+      'nodes is the whole chain in order: for a node that stays pass its id alone, plus only the fields that change; a node left out is removed; a new one needs a new id, role, label and instructions. ' +
+      "A check (review, qa, security) keeps its own role even when a custom agent plays it, and sends the work back with onFail. Write labels and instructions in the language of the pipeline's other steps.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pipeline: { type: 'string', description: 'The pipeline id' },
+        name: { type: 'string' },
+        description: { type: 'string' },
+        maxLoops: { type: 'number' },
+        nodes: {
+          type: 'array',
+          minItems: 1,
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              role: { type: 'string', enum: ['plan', 'spec', 'build', 'qa', 'review', 'security', 'ship', 'script', 'gate'] },
+              agent: { type: 'string', description: 'Who plays it: an agent id or a custom agent @handle (default: the built-in agent of the role)' },
+              label: { type: 'string' },
+              instructions: { type: 'string', description: 'What this step does, one to three sentences' },
+              command: { type: 'string', description: 'Script nodes only: the shell command; exit 0 passes' },
+              onFail: { type: 'string', description: 'Id of the earlier node to go back to when it fails; empty to remove the loop' }
+            },
+            required: ['id']
+          }
+        }
+      },
+      required: ['pipeline']
     }
   },
   {
     name: 'pipeline_start',
     description:
       'Sentient mode only: hand this request to a pipeline (a team of agents with checks) instead of doing it yourself. ' +
-      'It starts when your turn ends. Only for real work (a feature, a refactor, a bug across files): a library loop plans, builds, tests, reviews and checks security, thousands of tokens. ' +
+      'It starts when your turn ends, on the user\'s message exactly as they wrote it. Only for real work (a feature, a refactor, a bug across files): a library loop plans, builds, tests, reviews and checks security, thousands of tokens. ' +
       'A change of 3 files or fewer (tests included) is refused: removing a component, a UI tweak, a text, a style, a config value go to mcp__cm2__pipeline_flash (Build plus a script check).',
     inputSchema: {
       type: 'object',
       properties: {
         pipelineId: { type: 'string' },
-        task: { type: 'string', description: "The task for the pipeline, complete and self-contained, written in the user's language" },
         files: { type: 'number', description: 'How many files the change will touch, tests included (your honest estimate after reading the code)' }
       },
-      required: ['pipelineId', 'task', 'files']
+      required: ['pipelineId', 'files']
     }
   }
 ]
@@ -1043,6 +1093,18 @@ async function call(name: string, a: any, req?: unknown): Promise<string> {
         if (w !== '__WAIT__') return w || 'The run ended before an answer: nothing was linked. Work only in this project.'
       }
       return 'No answer after an hour: nothing was linked. Work only in this project and say so in your final message.'
+    }
+    case 'pipeline_edit': {
+      // The user approves the change in the chat first: the call waits for the answer, like project_link
+      const r = await app('pipeline_edit', a)
+      if (!r.startsWith('ask_')) return r
+      askOf.set(req, r)
+      const until = Date.now() + 60 * 60_000
+      while (Date.now() < until) {
+        const w = await app('ask_wait', { id: r })
+        if (w !== '__WAIT__') return w || 'The run ended before an answer: the pipeline was not changed.'
+      }
+      return 'No answer after an hour: the pipeline was not changed. Say so in your final message.'
     }
     case 'secret_request': {
       // Already saved: the answer comes at once. Otherwise the chat shows a hidden field and the call waits, like ask_user
@@ -1128,7 +1190,7 @@ async function call(name: string, a: any, req?: unknown): Promise<string> {
       return `Scheduled for ${at.toString()}. It will run in this chat with the same settings. Tell the user in one line.`
     }
     case 'fork_branch':
-      return `OK: branch "${a.name}" will be created when this turn ends and the new chat will run the prompt. Stop now with one short line.`
+      return `OK: branch "${a.name}" will be created when this turn ends and the new chat will run the user's message as they wrote it. Stop now with one short line.`
     case 'pipeline_step': {
       if (!state) return 'No pipeline active.'
       const nd = state.nodes.find((n) => n.id === a.node)
@@ -1385,8 +1447,8 @@ async function call(name: string, a: any, req?: unknown): Promise<string> {
 
 /** Main (or another branch work is merged into): a loop changes files, so it runs in a branch of its own */
 const ONLY_IN_BRANCH = () =>
-  `REFUSED: this chat is on ${process.env.CM2_INTEGRATION}, where no file is changed. Call mcp__cm2__fork_branch first with a short branch name (feat/…, fix/…) ` +
-  'and the whole task as prompt: the new branch\'s chat picks the loop. Then stop with one line.'
+  `REFUSED: this chat is on ${process.env.CM2_INTEGRATION}, where no file is changed. Call mcp__cm2__fork_branch first with a short branch name (feat/…, fix/…): ` +
+  'the user\'s message goes there and the new branch\'s chat picks the loop. Then stop with one line.'
 
 const send = (m: unknown) => process.stdout.write(JSON.stringify(m) + '\n')
 

@@ -74,6 +74,22 @@ export type ApprovalGatesProps = {
   title?: string;
   /** code-maxxer: false when Reject is just another answer – it neither stops the run nor shows as a cross */
   stopOnReject?: boolean;
+  /**
+   * code-maxxer: the free replies kept by the app, so they outlive the component (a switch to another branch and back):
+   * what was typed per gate, and the gate whose reply field was open
+   */
+  drafts?: Record<string, string>;
+  editingId?: string | null;
+  onDraft?: (id: string, text: string) => void;
+  onEditing?: (id: string | null) => void;
+  /** code-maxxer: files with a free reply – shown under the field, a button beside Cancel; pasted or dropped files go to onFiles */
+  editFiles?: {
+    below: (id: string) => ReactNode;
+    tool: (id: string) => ReactNode;
+    onFiles: (id: string, files: File[]) => void;
+    /** Whether the reply can go: some text, or only files */
+    canSend: (id: string, draft: string) => boolean;
+  };
   className?: string;
 };
 
@@ -218,7 +234,7 @@ function GateContext({ gate: g }: { gate: ApprovalGate }) {
 
 /* ---------- The component ---------- */
 
-export function ApprovalGates({ gates: given, task, live = false, onDecide, title = tr("Approvals"), stopOnReject = true, className }: ApprovalGatesProps) {
+export function ApprovalGates({ gates: given, task, live = false, onDecide, title = tr("Approvals"), stopOnReject = true, drafts, editingId, onDraft, onEditing, editFiles, className }: ApprovalGatesProps) {
   /* ---------- Decisions: shown at once, then handed to the app ---------- */
 
   const [decided, setDecided] = useState<Record<string, { status: GateDecision; note?: string; order: number }>>({});
@@ -236,13 +252,23 @@ export function ApprovalGates({ gates: given, task, live = false, onDecide, titl
     .map((x) => x.g);
 
   // Which open request is on top – the oldest by default; the arrows move through them
-  const [frontId, setFrontId] = useState<string | null>(null);
+  const [frontId, setFrontId] = useState<string | null>(() => (editingId && given.some((g) => g.id === editingId && g.status === "open") ? editingId : null));
   const front = open.find((g) => g.id === frontId) ?? open[0];
   const index = front ? open.indexOf(front) : -1;
   const stack = front ? [...open.slice(index), ...open.slice(0, index)] : [];
 
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState("");
+  // A reply field the app kept open comes back open, with what was typed in it
+  const [editing, setEditingState] = useState(() => !!editingId && front?.id === editingId);
+  const [draft, setDraftState] = useState(() => (editingId && drafts?.[editingId]) || "");
+  const setEditing = (on: boolean) => {
+    setEditingState(on);
+    onEditing?.(on && front ? front.id : null);
+  };
+  const setDraft = (v: string) => {
+    setDraftState(v);
+    if (front) onDraft?.(front.id, v);
+  };
+  const canSend = (g: ApprovalGate) => (editFiles ? editFiles.canSend(g.id, draft) : !!draft.trim());
   const [more, setMore] = useState(false);
   const [openRow, setOpenRow] = useState<string | null>(null);
   const [announce, setAnnounce] = useState("");
@@ -252,7 +278,7 @@ export function ApprovalGates({ gates: given, task, live = false, onDecide, titl
   const lastFront = useRef(front?.id);
   if (lastFront.current !== front?.id) {
     lastFront.current = front?.id;
-    if (editing) setEditing(false);
+    if (editing) setEditingState(false);
     if (more) setMore(false);
   }
 
@@ -482,12 +508,24 @@ export function ApprovalGates({ gates: given, task, live = false, onDecide, titl
                           placeholder={front.kind === "file" && !front.labels ? tr("e.g. Keep the old price for existing customers") : undefined}
                           aria-label={front.labels?.editField ?? (front.kind === "file" ? tr("What should change?") : DATA[front.kind])}
                           onChange={(e) => setDraft(e.target.value)}
+                          onPaste={(e) => {
+                            const files = [...e.clipboardData.files];
+                            if (!editFiles || !files.length) return;
+                            e.preventDefault();
+                            editFiles.onFiles(front.id, files);
+                          }}
+                          onDragOver={(e) => editFiles && e.dataTransfer.types.includes("Files") && e.preventDefault()}
+                          onDrop={(e) => {
+                            if (!editFiles || !e.dataTransfer.files.length) return;
+                            e.preventDefault();
+                            editFiles.onFiles(front.id, [...e.dataTransfer.files]);
+                          }}
                           onKeyDown={(e) => {
                             if (e.key === "Escape") {
                               e.stopPropagation();
                               stopEditing();
                             }
-                            if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && draft.trim()) {
+                            if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && canSend(front)) {
                               e.preventDefault();
                               decide(front, "edited", draft);
                             }
@@ -497,6 +535,7 @@ export function ApprovalGates({ gates: given, task, live = false, onDecide, titl
                       ) : (
                         <GateData gate={front} full={more} />
                       )}
+                      {editing && editFiles?.below(front.id)}
                     </div>
                   )}
 
@@ -521,10 +560,16 @@ export function ApprovalGates({ gates: given, task, live = false, onDecide, titl
                 <div className="ui-gate__actions">
                   {editing ? (
                     <>
+                      {editFiles && (
+                        <>
+                          {editFiles.tool(front.id)}
+                          <span className="ui-gate__spacer" />
+                        </>
+                      )}
                       <button type="button" className="ui-gate__btn" data-quiet="" onClick={stopEditing}>
                         {tr("Cancel")}
                       </button>
-                      <button type="button" className="ui-gate__btn" data-primary="" disabled={!draft.trim()} onClick={() => decide(front, "edited", draft)}>
+                      <button type="button" className="ui-gate__btn" data-primary="" disabled={!canSend(front)} onClick={() => decide(front, "edited", draft)}>
                         {front.labels?.send ?? tr("Approve with changes")}
                       </button>
                     </>
@@ -536,7 +581,7 @@ export function ApprovalGates({ gates: given, task, live = false, onDecide, titl
                         data-quiet=""
                         data-edit=""
                         onClick={() => {
-                          setDraft(front.kind === "file" ? "" : (front.input ?? ""));
+                          setDraft(drafts?.[front.id] || (front.kind === "file" ? "" : (front.input ?? "")));
                           setEditing(true);
                         }}
                       >

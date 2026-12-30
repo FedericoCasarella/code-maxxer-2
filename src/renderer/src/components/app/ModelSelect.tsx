@@ -175,12 +175,12 @@ function Row({
   )
 }
 
-/** Our own estimates for Claude (strengths 1–5, first-token time); other models get them from their name below. */
+/** Our own estimates for Claude by family, so a new version has them too (strengths 1–5, first-token time); other models get them from their name below. */
 const CLAUDE_EST: Record<string, Pick<PickerModel, 'speed' | 'quality' | 'latencyMs'>> = {
-  'claude-fable-5-2': { speed: 2, quality: 5, latencyMs: 2600 },
-  'claude-opus-5-5': { speed: 3, quality: 5, latencyMs: 1800 },
-  'claude-sonnet-5-5': { speed: 4, quality: 4, latencyMs: 900 },
-  'claude-haiku-5-5': { speed: 5, quality: 3, latencyMs: 400 }
+  fable: { speed: 2, quality: 5, latencyMs: 2600 },
+  opus: { speed: 3, quality: 5, latencyMs: 1800 },
+  sonnet: { speed: 4, quality: 4, latencyMs: 900 },
+  haiku: { speed: 5, quality: 3, latencyMs: 400 }
 }
 const LATENCY = [0, 3000, 2200, 1500, 900, 400]
 
@@ -192,7 +192,7 @@ const LATENCY = [0, 3000, 2200, 1500, 900, 400]
 function figures(m: ModelInfo): Pick<PickerModel, 'speed' | 'quality' | 'cost' | 'latencyMs' | 'pricePerM'> {
   const out = m.price?.output
   const cost = out === undefined ? undefined : out === 0 ? 1 : out < 1 ? 1 : out < 5 ? 2 : out < 15 ? 3 : out < 30 ? 4 : 5
-  const known = CLAUDE_EST[m.id] ?? CLAUDE_EST[m.id.split('/').pop() ?? '']
+  const known = CLAUDE_EST[/^claude-([a-z]+)-\d/.exec(m.id.split('/').pop() ?? '')?.[1] ?? '']
   if (known) return { ...known, cost, pricePerM: out }
   const name = m.id.toLowerCase()
   const fast = /flash|mini|nano|lite|haiku|luna|small|fast|free|turbo|:?\d+(\.\d+)?b\b/.test(name)
