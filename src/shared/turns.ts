@@ -7,12 +7,12 @@ import type { Block, Message } from './types'
  */
 
 type Tool = Extract<Block, { kind: 'tool' }>
-export type Turn = { n: number; request: string; replies: Extract<Message, { role: 'assistant' }>[]; at: number }
+export type Turn = { n: number; request: string; /** Written by the user, not by an agent or the app */ own?: boolean; replies: Extract<Message, { role: 'assistant' }>[]; at: number }
 
 export function turnsOf(messages: Message[]): Turn[] {
   const out: Turn[] = []
   for (const m of messages) {
-    if (m.role === 'user') out.push({ n: out.length + 1, request: m.text, replies: [], at: m.at })
+    if (m.role === 'user') out.push({ n: out.length + 1, request: m.text, own: !m.rewrittenBy && !m.notice, replies: [], at: m.at })
     else if (out.length) out[out.length - 1].replies.push(m)
     else out.push({ n: 1, request: '', replies: [m], at: m.at })
   }
@@ -38,19 +38,38 @@ function commitsOf(t: Turn): string[] {
 }
 
 /** One short line per turn: what was asked, what came of it. */
-export function noteOf(t: Turn): string {
+export function noteOf(t: Turn, asked = 220): string {
   const reply = textOf(t)
   const last = reply.split(/\n\s*\n/).filter(Boolean).pop() ?? ''
   const files = filesOf(t)
   const commits = commitsOf(t)
+  const answers = t.replies.flatMap((r) => r.blocks.filter((b): b is Extract<Block, { kind: 'ask' }> => b.kind === 'ask' && !!b.answer))
   const failed = t.replies.find((r) => r.error)?.error
   return [
-    `#${t.n} Asked: ${one(t.request, 220) || '(nothing)'}`,
+    `#${t.n} ${t.own === false ? 'Task written by an agent' : 'Asked'}: ${one(t.request, t.own ? asked : 220) || '(nothing)'}`,
+    ...answers.map((b) => `   You asked: ${one(b.questions.map((q) => q.title).join(' / '), 300)}\n   The user answered: ${one(b.answer!, 1500)}`),
     reply ? `   Result: ${one(last || reply, 320)}` : '',
     files.length ? `   Files: ${files.slice(0, 8).join(', ')}${files.length > 8 ? ` +${files.length - 8}` : ''}` : '',
     commits.length ? `   Commits: ${commits.slice(0, 4).join('; ')}` : '',
     failed ? `   Failed: ${one(failed, 160)}` : ''
   ].filter(Boolean).join('\n')
+}
+
+/**
+ * Everything the user wrote before the turns in the notes, in their words: what they asked for once holds for the whole
+ * chat. The newest first to get a place when it is too much.
+ */
+function saidBefore(turns: Turn[], max = 24_000): string {
+  const out: string[] = []
+  let used = 0
+  for (const t of [...turns].reverse()) {
+    if (!t.own || !t.request.trim()) continue
+    const l = `#${t.n} ${one(t.request, 1500)}`
+    if (used + l.length > max) break
+    used += l.length
+    out.unshift(l)
+  }
+  return out.length ? `THE USER'S OWN MESSAGES before those, word for word. What they asked for still holds, unless a later one changes it:\n${out.join('\n')}\n\n` : ''
 }
 
 /**
@@ -68,9 +87,9 @@ export function compactContext(messages: Message[], keep = 12): string {
     'EARLIER IN THIS CHAT. You start fresh on each request: these are short notes of the earlier turns, not the whole conversation. ' +
     'When you need what was said or done in a turn (exact wording, commands, errors, decisions), read it with mcp__cm2__history_read {turn}; ' +
     'find a turn with mcp__cm2__history_search {query}. Don\'t re-read files or redo work just to recover context the notes or the history give you.\n' +
-    (older ? `(${older} earlier ${older === 1 ? 'turn' : 'turns'} not listed: search the history.)\n` : '') +
-    shown.map(noteOf).join('\n') +
-    `\n\nYOUR LAST REPLY (turn #${prev.n}), which the user may be answering:\n${one(textOf(prev), 2500) || '(none)'}` +
+    (older ? `(${older} earlier ${older === 1 ? 'turn' : 'turns'} without notes: search the history.)\n${saidBefore(turns.slice(0, -keep))}NOTES OF THE LAST TURNS:\n` : '') +
+    shown.map((t) => noteOf(t, 3000)).join('\n') +
+    `\n\nYOUR LAST REPLY (turn #${prev.n}), which the user may be answering:\n${one(textOf(prev), 6000) || '(none)'}` +
     (ask.length ? `\nYou asked:\n${ask.join('\n')}` : '') +
     '\n\nNEW REQUEST:\n'
   )

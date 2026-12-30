@@ -281,10 +281,10 @@ export type ModelInfo = {
 export type SendOptions = {
   workspaceId: string
   text: string
-  /** The text is the orchestrator's rewrite of the request (this model), not the user's own words */
   /** Sent by the app on its own (e.g. the manual update): the chat shows this line instead of the prompt */
   notice?: string
-  rewrittenBy?: string
+  /** Internal: the user's message was sent on to this new branch, made for it (others: the other branches it went to) */
+  forked?: { name: string; others: string[] }
   model: string
   effort: 'low' | 'medium' | 'high'
   mode: ExecMode
@@ -294,6 +294,8 @@ export type SendOptions = {
   forkFrom?: string
   /** Internal: continue a pipeline run with the next segment (different model), after a handoff. */
   segment?: { runId: string; handoff: string }
+  /** Internal: the same work again, to fix what the check against the lessons found */
+  lessonsBack?: boolean
   /** Internal: continue a pipeline run that waited for the user (their decision is the message). */
   resumeRun?: string
   /** Internal: continue a turn an app restart cut off (no new user message). */
@@ -304,6 +306,10 @@ export type SendOptions = {
   batch?: { text: string; attachments?: Attachment[] }[]
   /** Plan mode: the agent proposes a plan and waits for approval before changing files */
   planFirst?: boolean
+  /** While the agent works: it reads this after its next step, without stopping the turn */
+  aside?: boolean
+  /** Internal: the user message is already in the chat (an aside the agent never read) */
+  shown?: boolean
   /** Autonomo: the agent's questions (ask_user) take its recommended answers right away, the run never waits on them */
   autonomous?: boolean
 }
@@ -362,6 +368,8 @@ export type Block =
   /** "When that branch's run ends, do this": the chat goes on by itself then */
   | { kind: 'watch'; id: string; branch: string; then: string }
   | { kind: 'text'; id: string; text: string }
+  /** One line from the app itself, in the middle of the agent's work (translated in the chat) */
+  | { kind: 'notice'; id: string; text: string }
   | {
       kind: 'tool'
       id: string
@@ -377,12 +385,22 @@ export type Block =
     }
   | { kind: 'pipeline'; id: string; runId: string }
   /** Questions for the user (Decision Inbox: two answers each, plus a free reply). */
-  | { kind: 'ask'; id: string; questions: { id: string; title: string; detail?: string; primary: string; secondary: string }[]; /** Answered while the run waited (the "- question → answer" lines) */ answer?: string }
+  | {
+      kind: 'ask'; id: string; questions: { id: string; title: string; detail?: string; primary: string; secondary: string }[]; /** Answered while the run waited (the "- question → answer" lines) */ answer?: string
+      /** A secret the agent asks for (secret_request): one question, answered with a hidden field; the value never goes in the chat */
+      secret?: { name: string; file?: string }
+      /** The agent asks to work in another project of the sidebar: nothing is created there until the user allows it */
+      link?: { project: string; branch: string }
+      /** The agent proposes a change to a library pipeline (pipeline_edit): nothing is saved until the user approves it */
+      pipeline?: { name: string; nodes?: import('./pipelineEdit').PreviewNode[]; changes: import('./pipelineEdit').PipelineChange[] }
+      /** Asked by the guide's review (how the agent can do better): the answer refines the user's guide, no run waits */
+      guide?: boolean
+    }
   /** A plan proposed in this turn (card with approve). */
   | { kind: 'plan'; id: string; planId: string }
 
 export type Message =
-  | { id: string; role: 'user'; text: string; at: number; seq?: number; attachments?: Attachment[]; /** Written by the orchestrator (this model) when it handed the request to a pipeline */ rewrittenBy?: string; /** Sent by the app, not typed: the chat shows this one line instead of the prompt */ notice?: string; /** Skills the user attached with /slug */ skills?: { id: string; slug: string; name: string }[] }
+  | { id: string; role: 'user'; text: string; at: number; seq?: number; attachments?: Attachment[]; /** Old chats only: the orchestrator used to reword the request for a pipeline */ rewrittenBy?: string; /** Sent by the app, not typed: the chat shows this one line instead of the prompt */ notice?: string; /** Skills the user attached with /slug */ skills?: { id: string; slug: string; name: string }[] }
   | {
       id: string
       role: 'assistant'
@@ -420,8 +438,11 @@ export type EngineEvent =
   | { type: 'plan'; plan: Plan }
   | { type: 'learning'; projectId: string }
   | { type: 'global-brain' }
+  | { type: 'user-guide' }
   /** Custom agents or a chat's skills changed (installed, saved, loaded by a mention). */
   | { type: 'agents' }
+  /** A library pipeline changed from a chat */
+  | { type: 'pipelines' }
   | { type: 'security'; projectId: string }
   | { type: 'skills'; workspaceId: string }
   | { type: 'push-request'; request: PushRequest }
@@ -504,6 +525,7 @@ export type Api = {
   automations: import('./automations').AutomationsApi
   designer: import('./designer').DesignerApi
   planner: import('./planner').PlannerApi
+  connectors: import('./connectors').ConnectorsApi
   report: import('./report').ReportApi
   skills: import('./skills').SkillsApi
   security: import('./security').SecurityApi
@@ -604,6 +626,18 @@ export type Api = {
   decidePush(id: string, d: PushDecision): Promise<void>
   /** Answers questions a run is waiting on; false when no run waits (send them as a message then) */
   answerAsk(id: string, text: string): Promise<boolean>
+  /** The project's secrets: names only come back, values stay in the main process */
+  secrets: {
+    list(projectId: string): Promise<{ name: string; at: number }[]>
+    set(projectId: string, name: string, value: string): Promise<void>
+    delete(projectId: string, name: string): Promise<void>
+    /** The value typed in a secret_request card (null: the user skips it); false when no run waits */
+    answer(askId: string, value: string | null): Promise<boolean>
+  }
+  /** The user's answer to an agent asking to work in another project (project_link): false when no run waits */
+  answerLink(askId: string, allow: boolean): Promise<boolean>
+  /** The user's answer to a pipeline change an agent proposed (pipeline_edit): saved only on a yes; false when no run waits */
+  answerPipelineEdit(askId: string, approve: boolean): Promise<boolean>
   /** A wait on another branch's run: where it stands, or cancel it */
   /** Whether the database answers right now */
   dbOk(): Promise<boolean>
@@ -697,6 +731,12 @@ export type PushRequest = {
   remote: string
   url: string
   branch: string
+  /** merge: main (or the default branch) is about to move, locally or with a pull request; a push without it */
+  kind?: 'push' | 'merge'
+  /** The branch that comes in, with a merge */
+  from?: string
+  /** It touches main: allowed once at a time, only with a click on the card */
+  main?: boolean
   /** It deletes a branch on the remote */
   deletes: boolean
   commits: { sha: string; subject: string }[]

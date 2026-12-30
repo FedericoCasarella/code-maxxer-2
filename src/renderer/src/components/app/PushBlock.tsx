@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react'
-import { GitCommitHorizontal, Upload } from 'lucide-react'
+import { GitCommitHorizontal, GitMerge, Upload } from 'lucide-react'
 import type { PushRequest } from '@shared/types'
 import { PermissionRequest, type PermissionDecision } from '../affect/permission-request'
 import { t } from '@/lib/i18n'
 
-/** A git push an agent wants to make, inline in the chat, full width: allow it or refuse it. */
+/** A git push an agent wants to make, or a change to main, inline in the chat, full width: allow it or refuse it. */
 export function PushBlock({ r }: { r: PushRequest }) {
   const repo = r.url.replace(/^.*[:/]([^/]+\/[^/]+?)(\.git)?$/, '$1') || r.remote
   const decision: PermissionDecision | null =
@@ -18,7 +18,8 @@ export function PushBlock({ r }: { r: PushRequest }) {
   const el = useRef<HTMLDivElement>(null)
   const pending = r.status === 'pending'
   useEffect(() => {
-    if (!pending) return
+    // main: only a click on the card, never a key pressed elsewhere
+    if (!pending || r.main) return
     const k = (e: KeyboardEvent) => {
       if (e.defaultPrevented || (e.key !== 'Enter' && e.key !== 'Escape') || e.shiftKey || e.altKey) return
       const all = document.querySelectorAll('.cm-push[data-pending]')
@@ -38,20 +39,28 @@ export function PushBlock({ r }: { r: PushRequest }) {
     }
     window.addEventListener('keydown', k, true)
     return () => window.removeEventListener('keydown', k, true)
-  }, [pending, r.id])
+  }, [pending, r.id, r.main])
   return (
-    <div ref={el} className="cm-in cm-push" data-pending={pending ? '' : undefined}>
+    <div
+      ref={el}
+      className="cm-in cm-push"
+      data-pending={pending ? '' : undefined}
+      onKeyDownCapture={(e) => {
+        // …nor one pressed while the card has the focus
+        if (r.main && pending && (e.key === 'Enter' || e.key === 'Escape')) (e.preventDefault(), e.stopPropagation())
+      }}
+    >
       <PermissionRequest
-        className="!max-w-none"
+        className={r.main ? '!max-w-none [&_kbd]:!hidden' : '!max-w-none'}
         scopes={['once']}
-        alwaysLabel={t('Allow always')}
+        alwaysLabel={r.main ? undefined : t('Allow always')}
         agent={{ name: t('Agent') }}
-        action={r.deletes ? t('delete {branch} on the remote', { branch: r.branch }) : t('push to {branch}', { branch: r.branch || r.remote })}
+        action={r.kind === 'merge' ? (r.deletes ? t('delete {branch}', { branch: r.branch }) : r.from ? t('merge {from} into {branch}', { from: r.from, branch: r.branch }) : t('change {branch}', { branch: r.branch })) : r.deletes ? t('delete {branch} on the remote', { branch: r.branch }) : t('push to {branch}', { branch: r.branch || r.remote })}
         target={repo}
-        toolIcon={<Upload size={14} />}
-        risk={r.deletes || /^(main|master|production|prod)$/.test(r.branch) ? 'destructive' : 'risky'}
+        toolIcon={r.kind === 'merge' ? <GitMerge size={14} /> : <Upload size={14} />}
+        risk={r.main || r.deletes || /^(main|master|production|prod)$/.test(r.branch) ? 'destructive' : 'risky'}
         reason={r.stat || undefined}
-        previewTitle={r.commits.length === 1 ? t('1 commit goes out') : t('{n} commits go out', { n: r.commits.length })}
+        previewTitle={r.kind === 'merge' ? (r.commits.length === 1 ? t('1 commit goes in') : t('{n} commits go in', { n: r.commits.length })) : r.commits.length === 1 ? t('1 commit goes out') : t('{n} commits go out', { n: r.commits.length })}
         preview={r.commits.map((c) => ({ id: c.sha, label: c.subject, meta: <span className="font-mono">{c.sha}</span>, icon: <GitCommitHorizontal size={14} /> }))}
         decision={decision}
         final

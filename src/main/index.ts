@@ -1,4 +1,5 @@
 import * as terminal from './engine/terminal'
+import * as secrets from './engine/projectSecrets'
 import * as dbv from './engine/databases'
 import * as docs from './engine/docs'
 import { homedir } from 'node:os'
@@ -9,8 +10,8 @@ import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import { existsSync, realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { execFile } from 'node:child_process'
-import { cp, mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
-import type { AgentSession, EngineEvent, Message, SendOptions } from '@shared/types'
+import { cp, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import type { AgentSession, EngineEvent, Message, Pipeline, Project, SendOptions } from '@shared/types'
 import { db, migrate, pool } from './db'
 import { startLocalDb, stopLocalDb } from './localdb'
 import { checkUpdate, installUpdate, snoozeUpdate, startUpdater, updateStatus } from './updater'
@@ -30,23 +31,27 @@ import { configureMcp, mcpInfo, rotateMcpToken, startExternalMcp } from './engin
 import { opencodeBin } from './engine/models'
 import { bin, shellEnv } from './engine/bins'
 import { promisify } from 'node:util'
-import { refitViewport, setShownBrowser, registerAppAction, setBrowserGuest, setPreviewViewport, startBrowserBridge } from './engine/browser'
+import { registerLessonGate } from './engine/lessonGate'
+import { bridge, refitViewport, setShownBrowser, registerAppAction, setBrowserGuest, setPreviewViewport, startBrowserBridge } from './engine/browser'
 import { registerRecon } from './recon'
 import { activeJobs } from './engine/jobs'
 import { approveChange, listChanges, rejectChange, setChangesEmitter } from './engine/changes'
-import { decide as decidePush, installPushHook, pushRequests, registerPushGate, revoke as revokePush } from './engine/pushGate'
+import { decide as decidePush, gateEnv, installPushHook, pushRequests, registerPushGate, revoke as revokePush, setAgentInTab, setPreAllowed } from './engine/pushGate'
 import { run } from './recon/ssh'
 import * as scm from './engine/scm'
 import * as plans from './engine/plans'
 import { exchange, onEngineEvent, setPlanApprover, startExchange } from './engine/telegram'
 import * as learning from './engine/learning'
 import * as brainAll from './engine/brainAll'
+import * as guide from './engine/guide'
 import * as loops from './engine/loops'
 import { log, openLogs, startCrashReporter, startLogger, watchWindow } from './logger'
 import * as language from './engine/language'
 import * as automations from './engine/automations'
 import * as designer from './engine/designer'
 import * as planner from './engine/planner'
+import * as planExec from './engine/planExecution'
+import * as connectors from './engine/connectors'
 import { assistPipeline } from './engine/pipelineAssist'
 import { projectReport, REPORT_SCHEMA } from './engine/report'
 import * as skillstore from './engine/skillstore'
@@ -55,6 +60,7 @@ import { prewarmDictation, shutdownDictation, startDictation, stopDictation } fr
 import { saveAttachment } from './engine/attachments'
 import { designState, editDesign, startDesign } from './engine/design'
 import { LOGIN_NEEDED } from '@shared/types'
+import { editPipeline, pipelineChanges, pipelinePreview, samePipeline } from '@shared/pipelineEdit'
 import { loginState, setLoginEmitter, startClaudeLogin } from './engine/claudeAuth'
 import { clearDetecting, desktopAppDir, devState, isAppProject, markDetecting, previewOnPort, publishNote, setDevEmitter, startDevServer, startServices, stopAllDevServers, stopDevServer, stopOrphanPreviews } from './engine/devserver'
 import { detectPlan, savedPlan } from './engine/launch'
@@ -111,7 +117,10 @@ const emit = (e: EngineEvent) => {
     startClaudeLogin()
   }
   // Plan mode: a review whose run ended without closing it goes back to draft
-  if (e.type === 'message' && e.message.role === 'assistant' && e.message.done) void planner.runEnded(e.workspaceId).catch(() => {})
+  if (e.type === 'message' && e.message.role === 'assistant' && e.message.done) {
+    void planner.runEnded(e.workspaceId).catch(() => {})
+    void planExec.runEnded(e.workspaceId).catch((err) => console.warn('[plan-exec]', err.message))
+  }
   // Formatter: like format on save, on the files the agent changed in its turn.
   if (e.type === 'message' && e.message.role === 'assistant' && e.message.done && !e.message.interrupted && !formatted.has(e.message.id)) {
     formatted.add(e.message.id)
@@ -267,15 +276,7 @@ orch.setForkHandler(async (srcId, fork, opts) => {
   let base = await headOf(src.worktreePath)
   let changes = ''
   if (fork.base === 'current') changes = await snapshotChanges(src.worktreePath)
-  else {
-    const def = (await currentBranch(p.path).catch(() => 'main'))
-    const remoteDef = await promisify(execFile)(bin('git'), ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], { cwd: p.path, env: shellEnv() })
-      .then((r) => r.stdout.trim().replace(/^origin\//, ''), () => def)
-    const into = (await getProjectSettings(p.id)).branches.mergedInto ?? []
-    const target = into.find((b) => b !== remoteDef) ?? remoteDef
-    base = await promisify(execFile)(bin('git'), ['rev-parse', '--verify', target], { cwd: p.path, env: shellEnv() })
-      .then((r) => r.stdout.trim(), () => promisify(execFile)(bin('git'), ['rev-parse', '--verify', `origin/${target}`], { cwd: p.path, env: shellEnv() }).then((r) => r.stdout.trim(), () => base))
-  }
+  else base = (await integrationBase(p)).sha ?? base
   const wt = await createWorktree(p.path, fork.name, { exact: true, base })
   await applySnapshot(wt.path, changes).catch(() => { /* conflicts: leave the tree as it is */ })
   const ws = await db.insertWorkspace({
@@ -287,7 +288,8 @@ orch.setForkHandler(async (srcId, fork, opts) => {
   emit({ type: 'select', workspaceId: ws.id })
   // Claude keeps sessions per directory: copy it next to the new worktree, then fork it.
   const forkFrom = src.sessionId && (await copySessionTo(src.sessionId, src.worktreePath, wt.path)) ? src.sessionId : undefined
-  void orch.send({ ...opts, workspaceId: ws.id, text: fork.prompt, forkFrom }, emit, MCP_SCRIPT).catch(() => {})
+  // The user's message runs there as they wrote it: it's already in the copied conversation
+  void orch.send({ ...opts, workspaceId: ws.id, forkFrom, userMessageId: undefined, shown: true, forked: { name: fork.name, others: fork.others ?? [] } }, emit, MCP_SCRIPT).catch(() => {})
   return { workspaceId: ws.id, branch: wt.branch }
 })
 
@@ -464,6 +466,37 @@ function handlers() {
   ipcMain.handle('terminal:tabs', (_e, wsId: string) => terminal.terminalTabs(wsId))
   ipcMain.handle('terminal:add', async (_e, wsId: string) => terminal.newTerminalTab(wsId, await wsFolder(wsId)))
   terminal.setTerminalWiring(emit)
+  // The project's secrets: in its shells as environment variables
+  const projectOf = async (wsId: string) => (await db.workspaces()).find((w) => w.id === wsId)?.projectId
+  // and what the push and main gate needs: an agent runs commands there too
+  terminal.setTerminalEnv(async (wsId, tab) => ({ ...(await secrets.secretEnv(await projectOf(wsId))), ...gateEnv(shellEnv(), wsId, bridge), CM2_TAB: tab }))
+  setAgentInTab(terminal.agentInTab)
+  ipcMain.handle('secrets:list', (_e, projectId: string) => secrets.listSecrets(projectId))
+  ipcMain.handle('secrets:set', (_e, projectId: string, name: string, value: string) => secrets.setSecret(projectId, name, value))
+  ipcMain.handle('secrets:delete', (_e, projectId: string, name: string) => secrets.removeSecret(projectId, name))
+  // The value typed in the chat card: saved, written where the agent asked, and the waiting run gets only "saved"
+  ipcMain.handle('secrets:answer', async (_e, askId: string, value: string | null) => {
+    const ask = orch.askInfo(askId)
+    if (!ask?.secret) return false
+    const { name, file } = ask.secret
+    if (value === null) return orch.answerAsk(askId, `The user did not give ${name}. Go on without it, or with the alternative you described.`)
+    const pid = await projectOf(ask.wsId)
+    if (!pid) return false
+    await secrets.setSecret(pid, name, value)
+    const where = file ? ' ' + (await secrets.writeSecretFile(pid, name, await wsFolder(ask.wsId), file)) : ''
+    return orch.answerAsk(askId, `${name} saved.${where} It is in the environment of your terminal commands and of the next runs as $${name}; never print it.`)
+  })
+  registerAppAction('secret_open', async (ws, a) => {
+    const name = String(a.name ?? '').trim()
+    const file = a.file ? String(a.file) : undefined
+    if (!secrets.NAME.test(name)) return { text: 'Give the secret as an environment variable name, e.g. AFFECTUI_TOKEN.', error: true }
+    const pid = await projectOf(ws)
+    if (pid && !a.replace && (await secrets.hasSecret(pid, name))) {
+      const where = file ? ' ' + (await secrets.writeSecretFile(pid, name, await wsFolder(ws), file)) : ''
+      return { text: `${name} is already saved for this project.${where} It is in the environment of your terminal commands as $${name} (a run started before it was saved gets it from its next turn); never print it. If the service rejects it, ask again with replace true.` }
+    }
+    return { text: orch.openSecretAsk(ws, name, String(a.why ?? '') || name, file) }
+  })
   // Documentation (Pro): the user manual of each project, in docs/manual/
   // Database viewer (Pro)
   ipcMain.handle('databases:list', () => dbv.listConnections())
@@ -498,12 +531,19 @@ function handlers() {
   registerAppAction('branch_watch', async (ws, a) => ({ text: await orch.watchBranch(ws, String(a.branch ?? ''), String(a.then ?? '')) }))
   ipcMain.handle('watch:state', (_e, id: string) => orch.watchState(id))
   ipcMain.handle('watch:cancel', (_e, id: string) => orch.cancelWatch(id))
-  registerAppAction('ask_open', async (ws, a) => ({ text: orch.openAsk(ws, a) }))
+  registerAppAction('ask_open', async (ws, a) => {
+    const id = orch.openAsk(ws, a)
+    // A plan's execution runs with nobody to answer: the agent decides by itself (secrets still ask)
+    if (id && (await planExec.isExecBranch(ws).catch(() => false)))
+      orch.answerAsk(id, 'Nobody answers while the plan runs: decide by yourself from the approved docs and the code, record the decision with brain_record(kind="decision"), and go on. Do not ask again.')
+    return { text: id }
+  })
   registerAppAction('ask_wait', async (_ws, a) => {
     const r = await orch.waitAsk(String(a.id ?? ''), 4 * 60_000)
     return { text: r === null ? '__WAIT__' : r }
   })
   ipcMain.handle('ask:answer', (_e, id: string, text: string) => orch.answerAsk(id, text))
+  registerAppAction('ask_cancel', async (_ws, a) => (orch.cancelAsk(String(a.id ?? '')), { text: 'ok' }))
   registerAppAction('terminal_read', async (ws, a) => ({
     text: terminal.readTerminal(ws, String(a.tab ?? terminal.MAIN_TAB), Number(a.lines) || 80) ?? `Terminal tab "${a.tab ?? terminal.MAIN_TAB}" is not open. Open tabs: ${terminal.terminalTabs(ws).join(', ') || 'none'}.`
   }))
@@ -521,13 +561,25 @@ function handlers() {
       }
     }
     if (mode === 'delete' || mode === 'delete-remote') {
-      // Only what code-maxxer created: its worktrees and cm/ branches. The repository itself is never touched.
+      // Its worktrees and cm/ branches first, then the project's folder itself, with its git repository: gone for good.
       for (const w of (await db.workspaces()).filter((x) => x.projectId === id && x.worktreePath !== p.path)) {
         orch.stop(w.id)
         stopDevServer(w.id)
         await runArchive(p, w).catch(() => {})
         await removeWorktree(p.path, w.worktreePath, w.branch)
       }
+      for (const w of (await db.workspaces()).filter((x) => x.projectId === id)) {
+        orch.stop(w.id)
+        stopDevServer(w.id)
+        for (const tab of terminal.terminalTabs(w.id)) terminal.closeTerminal(w.id, tab)
+      }
+      const dir = resolve(p.path)
+      const home = resolve(homedir())
+      // Never a top folder, the home folder or one holding another project
+      const shared = (await db.projects()).some((x) => x.id !== id && (resolve(x.path) + '/').startsWith(dir + '/'))
+      if (dir.split('/').filter(Boolean).length < 3 || dir === home || !dir.startsWith(home + '/') || shared)
+        throw new Error(`Not deleting ${dir}: it is not a project folder that can be deleted safely`)
+      if (existsSync(dir)) await rm(dir, { recursive: true, force: true })
     }
     await db.deleteProject(id)
   })
@@ -580,14 +632,17 @@ function handlers() {
   registerRecon(ipcMain, emit)
   installPushHook()
   registerPushGate(emit)
+  registerLessonGate()
   plans.setPlanEmitter(emit)
   // Lessons imported by the agent (MCP): refresh the Learning panel.
   registerAppAction('learning_changed', async (_ws, a) => (emit({ type: 'learning', projectId: String(a?.projectId ?? '') }), { text: 'ok' }))
   learning.setLearningEmitter(emit)
   brainAll.setBrainAllEmitter(emit)
+  guide.setGuideEmitter(emit)
   loops.setLoopsEmitter(emit)
   // Lessons proposed before the current rules: no repeats, technical ones become the agent's notes.
   setTimeout(() => void learning.tidyAll(), 5000)
+  learning.startLearning()
   ipcMain.handle('skills:forChat', (_e, wsId: string) => skillstore.chatSkills(pool, wsId))
   ipcMain.handle('skills:detach', async (_e, wsId: string, skillId: string) => {
     await pool.query('delete from workspace_skills where workspace_id=$1 and skill_id=$2', [wsId, skillId])
@@ -631,6 +686,10 @@ function handlers() {
   ipcMain.handle('brainAll:removeRule', (_e, id: string) => brainAll.removeRule(id))
   ipcMain.handle('brainAll:decideAgent', (_e, id: string, keep: boolean) => brainAll.decideAgent(id, !!keep))
   ipcMain.handle('brainAll:sweep', () => void brainAll.sweep())
+  ipcMain.handle('brainAll:guide', () => guide.guideState())
+  ipcMain.handle('brainAll:saveGuide', (_e, text: string) => guide.saveGuide(String(text ?? '')))
+  ipcMain.handle('brainAll:learnGuide', () => void guide.learnGuide())
+  ipcMain.handle('brainAll:answerGuide', (_e, askId: string, text: string) => guide.answerGuide(String(askId), String(text ?? '')))
   ipcMain.handle('learning:state', (_e, projectId: string) => learning.learningState(projectId))
   ipcMain.handle('learning:setEnabled', (_e, projectId: string, on: boolean) => learning.setEnabled(projectId, on))
   ipcMain.handle('learning:decide', (_e, id: string, keep: boolean) => learning.decide(id, keep))
@@ -704,7 +763,81 @@ function handlers() {
     emit({ type: 'workspace', workspace: twin })
     return { text: `Linked ${target.name}: work in ${twin.worktreePath} (branch ${twin.branch}). Commit there separately, in that repo.` }
   }
-  registerAppAction('project_link', (wsId, x) => linkProject(wsId, x))
+  // An agent never works in another project on its own: the chat asks the user first, even when a prompt told the
+  // agent to link it. Nothing is created there (no project, no branch, no worktree) until the user allows it.
+  const pendingLinks = new Map<string, { wsId: string; x: { project?: string; path?: string } }>()
+  registerAppAction('project_link', async (wsId, x) => {
+    const lead = await db.workspace(wsId)
+    if (!lead) return { text: 'Unknown chat', error: true }
+    if (lead.linkedTo) return { text: 'This branch already works for another chat: link from that chat.', error: true }
+    const want = String(x.project ?? '').trim()
+    const path = String(x.path ?? '').replace(/\/+$/, '')
+    if (!want && !path) return { text: 'Pass project (a name from projects_list) or path.', error: true }
+    const all = await db.projects()
+    const target = want ? all.find((p) => p.id === want || p.name.toLowerCase() === want.toLowerCase()) : all.find((p) => p.path.replace(/\/+$/, '') === path)
+    if (want && !target) return { text: `No project "${want}". See mcp__cm2__projects_list, or pass the repo's path.`, error: true }
+    if (target?.id === lead.projectId) return { text: 'That is the project this chat already works on.', error: true }
+    // Allowed before for this chat: its twin is there already
+    if (target && (await db.linkedWorkspaces(lead.id)).some((w) => w.projectId === target.id)) return linkProject(wsId, x)
+    const id = orch.openLinkAsk(wsId, target?.name ?? path, lead.branch)
+    pendingLinks.set(id, { wsId, x })
+    return { text: id }
+  })
+  ipcMain.handle('projects:linkAnswer', async (_e, askId: string, allow: boolean) => {
+    const p = pendingLinks.get(askId)
+    const info = orch.askInfo(askId)
+    if (!p || !info?.link) return false
+    pendingLinks.delete(askId)
+    if (!allow)
+      return orch.answerAsk(
+        askId,
+        `The user did NOT allow working in ${info.link.project}. Do not read from it to change it, do not write, commit or create branches there or in any folder outside this branch: do the work here, in this project, or stop and say what you would need.`
+      )
+    const r = await linkProject(p.wsId, p.x)
+    return orch.answerAsk(askId, r.error ? `Linking failed: ${r.text}` : `The user allowed it. ${r.text}`)
+  })
+  // Library pipelines, from a chat: the agent proposes, the user sees what changes and approves; only then it is saved
+  const pendingPipelines = new Map<string, { before: Pipeline; after: Pipeline }>()
+  registerAppAction('pipeline_read', async (_ws, a) => {
+    const all = await db.pipelines()
+    const want = String(a.pipeline ?? '').trim().toLowerCase()
+    if (!want) return { text: all.map((p) => `${p.id}: ${p.name} (${p.nodes.map((n) => n.label).join(' → ')})`).join('\n') }
+    const p = all.find((x) => x.id.toLowerCase() === want) ?? all.find((x) => x.name.toLowerCase() === want)
+    if (!p) return { text: `No library pipeline "${a.pipeline}". There are: ${all.map((x) => x.id).join(', ')}.`, error: true }
+    const agents = await db.agents()
+    const nodes = p.nodes.map(({ x: _x, y: _y, agentId, ...n }) => ({ ...n, ...(agentId ? { agent: agentId } : {}) }))
+    return {
+      text: `${JSON.stringify({ id: p.id, name: p.name, description: p.description, maxLoops: p.maxLoops, nodes }, null, 1)}\n\nAGENTS:\n` +
+        agents.map((x) => `- ${x.handle ? `@${x.handle}` : x.id} (${x.role}): ${x.description}`).join('\n')
+    }
+  })
+  registerAppAction('pipeline_edit', async (wsId, a) => {
+    if (await planExec.isExecBranch(wsId).catch(() => false)) return { text: 'Nobody can approve it while a plan runs: leave the library pipelines as they are.', error: true }
+    const before = await db.pipeline(String(a.pipeline ?? ''))
+    if (!before || before.flash) return { text: `No library pipeline "${a.pipeline}". Read them with mcp__cm2__pipeline_read.`, error: true }
+    const agents = await db.agents()
+    const r = editPipeline(before, agents, a)
+    if ('error' in r) return { text: `Not proposed: ${r.error}`, error: true }
+    const changes = pipelineChanges(before, r.pipeline, agents)
+    if (!changes.length) return { text: 'That is how the pipeline is already: nothing to change.' }
+    const id = orch.openPipelineAsk(wsId, { name: before.name, nodes: pipelinePreview(before, r.pipeline, agents), changes })
+    pendingPipelines.set(id, { before, after: r.pipeline })
+    return { text: id }
+  })
+  ipcMain.handle('pipelines:editAnswer', async (_e, askId: string, approve: boolean) => {
+    const p = pendingPipelines.get(askId)
+    const info = orch.askInfo(askId)
+    if (!p || !info?.pipeline || !info.waiting) return false
+    pendingPipelines.delete(askId)
+    if (!approve) return orch.answerAsk(askId, `The user did NOT approve the change: "${p.before.name}" stays as it was. Do not propose it again unless they ask.`)
+    // Edited in the meantime (the Pipelines page, another chat): approving must not undo that
+    const now = await db.pipeline(p.before.id)
+    if (!now || !samePipeline(now, p.before))
+      return orch.answerAsk(askId, `Not saved: "${p.before.name}" ${now ? 'was changed' : 'was deleted'} while this waited. Read it again with mcp__cm2__pipeline_read and propose the change on how it is now.`)
+    await db.savePipeline(p.after)
+    emit({ type: 'pipelines' })
+    return orch.answerAsk(askId, `The user approved it: "${p.after.name}" is saved (${p.after.nodes.map((n) => n.label).join(' → ')}). It applies from the next run; a run already going keeps its steps.`)
+  })
   ipcMain.handle('projects:link', async (_e, id: string, other: string, on: boolean) => {
     await db.linkProjects(id, other, on)
     return db.projects()
@@ -1087,8 +1220,67 @@ function handlers() {
   })
   // Plan mode: plans written up as a brief with the planner agent
   planner.setPlannerWiring({ emit, send: sendNow, stop: (wsId) => orch.stop(wsId) })
-  for (const m of ['list', 'create', 'update', 'remove', 'get', 'saveBrief', 'review', 'confirm', 'comments', 'resolveComment', 'addComment', 'reanalyzeComment', 'applyComment', 'versions'] as const)
+  for (const m of ['list', 'save', 'remove', 'setEnabled', 'setTool', 'test', 'signIn', 'signOut'] as const)
+    ipcMain.handle(`connectors:${m}`, (_e, ...a: unknown[]) => (connectors[m] as (...x: unknown[]) => unknown)(...a))
+  for (const m of ['list', 'create', 'update', 'remove', 'get', 'saveBrief', 'review', 'confirm', 'comments', 'resolveComment', 'addComment', 'reanalyzeComment', 'replyComment', 'deleteComment', 'applyComment', 'versions', 'changes', 'decideChange', 'gantt', 'saveNodeDoc', 'approveNode'] as const)
     ipcMain.handle(`planner:${m}`, (_e, ...a: unknown[]) => (planner[m] as (...x: unknown[]) => unknown)(...a))
+  // Plan mode, execution: the features built on hidden branches, merged in the Gantt's order
+  setPreAllowed(planExec.preAllowedPush)
+  orch.setResumeSkip(planExec.ownsBranch)
+  planExec.setExecutionWiring({
+    emit,
+    send: sendNow,
+    isRunning: (wsId) => orch.isRunning(wsId),
+    stop: (wsId) => orch.stopByUser(wsId, emit),
+    openAsks: (wsId) => orch.openAsks(wsId),
+    discard: async (wsId) => {
+      const w = await db.workspace(wsId)
+      const p = w && (await db.project(w.projectId))
+      if (!w || !p) return
+      orch.stop(w.id)
+      stopDevServer(w.id)
+      if (w.worktreePath !== p.path) await removeWorktree(p.path, w.worktreePath, w.branch).catch(() => {})
+      await db.deleteWorkspace(w.id)
+    },
+    planBranch: async (projectId, name) => {
+      const p = await db.project(projectId)
+      if (!p) throw new Error('Project not found')
+      await ensureRemote(p)
+      const { target, sha } = await integrationBase(p)
+      if (!sha) throw new Error(`No ${target} branch to start the plan from`)
+      const git = (...a: string[]) => promisify(execFile)(bin('git'), a, { cwd: p.path, env: shellEnv() })
+      // Pushed from the integration branch's tip without a checkout: the user's own checkout is left alone
+      await git('push', 'origin', `${sha}:refs/heads/${name}`)
+      await git('fetch', '--quiet', 'origin', name)
+      return { branch: name, base: target }
+    },
+    branch: async (projectId, name, from) => {
+      const p = await db.project(projectId)
+      if (!p) throw new Error('Project not found')
+      await promisify(execFile)(bin('git'), ['fetch', '--quiet', 'origin', from], { cwd: p.path, env: shellEnv() })
+      const sha = (await promisify(execFile)(bin('git'), ['rev-parse', '--verify', `origin/${from}`], { cwd: p.path, env: shellEnv() })).stdout.trim()
+      const wt = await createWorktree(p.path, name, { base: sha })
+      const ws = await db.insertWorkspace({ id: randomUUID(), projectId, name, branch: wt.branch, worktreePath: wt.path, status: 'idle', sessionId: null })
+      const hidden = await db.setWorkspaceLook(ws.id, { hidden: true })
+      void runSetup(p, hidden)
+      emit({ type: 'workspace', workspace: hidden })
+      return { ws: hidden }
+    },
+    openPr: async (projectId, head, base, title, body) => {
+      const p = await db.project(projectId)
+      if (!p) throw new Error('Project not found')
+      const r = await promisify(execFile)(bin('gh'), ['pr', 'create', '--head', head, '--base', base, '--title', title, '--body', body], { cwd: p.path, env: shellEnv() })
+      return r.stdout.trim().split('\n').pop() ?? ''
+    },
+    prOpen: async (projectId, url) => {
+      const p = await db.project(projectId)
+      if (!p) return false
+      const r = await promisify(execFile)(bin('gh'), ['pr', 'view', url, '--json', 'state', '-q', '.state'], { cwd: p.path, env: shellEnv() }).catch(() => null)
+      return r?.stdout.trim() === 'OPEN'
+    }
+  })
+  for (const m of ['execution', 'startExecution', 'execDetail'] as const)
+    ipcMain.handle(`planner:${m}`, (_e, ...a: unknown[]) => (planExec[m] as (...x: unknown[]) => unknown)(...a))
   for (const [name, fn] of Object.entries(planner.plannerActions))
     registerAppAction(name, async (wsId, args) => {
       try {
@@ -1160,6 +1352,48 @@ function moreHandlers() {
 }
 
 /** A new branch (worktree) in a project, set up and shown in the sidebar. */
+/**
+ * An agent CLI whose app is gone: adopted by launchd (parent 1) and started with code-maxxer's MCP server for one of
+ * its branches. It keeps writing in that branch's folder with nobody reading it, so it is stopped.
+ */
+async function killOrphanAgents() {
+  const out = await promisify(execFile)('ps', ['-Ao', 'pid=,ppid=,command='], { maxBuffer: 32 << 20 }).then((r) => r.stdout, () => '')
+  for (const line of out.split('\n')) {
+    const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)
+    if (!m || m[2] !== '1' || !/cm2-mcp\.js/.test(m[3]) || !/CM2_WORKSPACE_ID/.test(m[3])) continue
+    try {
+      process.kill(Number(m[1]), 'SIGTERM')
+      log('warn', 'orphans', `stopped agent ${m[1]} left by a previous run`)
+    } catch { /* already gone */ }
+  }
+}
+
+/**
+ * A plan's features ship as pull requests: a project with no remote gets its private GitHub repository first (named
+ * after its folder), with its current branch pushed.
+ */
+async function ensureRemote(p: Project) {
+  const remotes = await promisify(execFile)(bin('git'), ['remote'], { cwd: p.path, env: shellEnv() }).then((r) => r.stdout.trim(), () => '')
+  if (remotes) return
+  await promisify(execFile)(bin('gh'), ['repo', 'create', basename(p.path), '--private', '--source', p.path, '--remote', 'origin', '--push'], { cwd: p.path, env: shellEnv() })
+  const remote = await remoteInfo(p.path).catch(() => null)
+  if (remote) await pool.query('update projects set owner=$2, avatar_url=$3 where id=$1', [p.id, remote.owner, avatarFor(remote)])
+}
+
+/** The project's integration branch (develop when the project merges into it, else the default one) and its tip */
+async function integrationBase(p: Project): Promise<{ target: string; sha: string | null }> {
+  const def = (await currentBranch(p.path).catch(() => 'main'))
+  const remoteDef = await promisify(execFile)(bin('git'), ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], { cwd: p.path, env: shellEnv() })
+    .then((r) => r.stdout.trim().replace(/^origin\//, ''), () => def)
+  const into = (await getProjectSettings(p.id)).branches.mergedInto ?? []
+  const target = into.find((b) => b !== remoteDef) ?? remoteDef
+  // The remote's tip first: a feature starts from what is merged, not from a stale local branch
+  await promisify(execFile)(bin('git'), ['fetch', '--quiet', 'origin', target], { cwd: p.path, env: shellEnv() }).catch(() => {})
+  const sha = await promisify(execFile)(bin('git'), ['rev-parse', '--verify', `origin/${target}`], { cwd: p.path, env: shellEnv() })
+    .then((r) => r.stdout.trim(), () => promisify(execFile)(bin('git'), ['rev-parse', '--verify', target], { cwd: p.path, env: shellEnv() }).then((r) => r.stdout.trim(), () => null))
+  return { target, sha }
+}
+
 async function newWorkspace(projectId: string, name: string, branch?: string) {
   const p = await db.project(projectId)
   if (!p) throw new Error('Project not found')
@@ -1189,6 +1423,8 @@ app.whenReady().then(async () => {
     await pool.query(automations.AUTOMATIONS_SCHEMA)
     await pool.query(designer.DESIGNER_SCHEMA)
     await pool.query(planner.PLANNER_SCHEMA)
+    await pool.query(planExec.EXECUTION_SCHEMA)
+    await pool.query(connectors.CONNECTORS_SCHEMA)
     await designer.splitDesignerChats().catch((e) => console.warn('[designer] split chats:', e.message))
     await pool.query(REPORT_SCHEMA)
     // No agent runs at launch: runs still marked "running" lost theirs (a crash, a forced quit) – they end as stopped
@@ -1253,6 +1489,8 @@ app.whenReady().then(async () => {
   // Each project's folder on its default branch follows GitHub by itself
   startMainSync(emit)
   setChangesEmitter(emit)
+  // Agents a previous run of the app left behind (a forced quit, a dev restart): they would write next to the new ones
+  await killOrphanAgents().catch((e) => console.warn('[orphans]', e.message))
   void orch.resumeCutRuns(emit, MCP_SCRIPT).catch((e) => console.warn('[resume]', e.message))
   automations.startAutomations({ emit, mcpScript: MCP_SCRIPT, createWorkspace: newWorkspace })
   security.startSecuritySchedule()

@@ -1,5 +1,6 @@
+import { ConnectorsSettings } from './ConnectorsSettings'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { ArrowLeft, Bot, Send, Check, Copy, Cpu, Eye, EyeOff, Info, KeyRound, Plug, RefreshCw, Search, SlidersHorizontal, X, Zap, Image as ImageIcon } from 'lucide-react'
+import { Cable, ArrowLeft, Bot, Send, Check, Copy, Cpu, Eye, EyeOff, Info, KeyRound, Plug, RefreshCw, Search, SlidersHorizontal, X, Zap, Image as ImageIcon } from 'lucide-react'
 import type { McpInfo, Provider } from '@shared/types'
 import { actions, useStore, type SettingsSection } from '@/lib/store'
 import { cn, timeAgo } from '@/lib/utils'
@@ -34,6 +35,7 @@ const NAV: { group: string; items: { id: SettingsSection; label: string; icon: R
     group: 'Connections',
     items: [
       { id: 'imagegen', label: 'Image generation', icon: <ImageIcon size={15} />, keywords: 'image generation higgsfield gpt openai design mode previews' },
+      { id: 'connectors', label: 'Connectors', icon: <Cable size={15} />, keywords: 'connectors mcp flowspace linear notion oauth token tools servers integrations' },
       { id: 'mcp', label: 'MCP server', icon: <Plug size={15} />, keywords: 'mcp hermes external agents token auth http' },
       { id: 'github', label: 'GitHub', icon: <Github size={14} />, keywords: 'github gh issues board project scope' },
       { id: 'exchange', label: 'Exchange', icon: <Send size={15} />, keywords: 'telegram bot phone notifications questions decisions chat exchange' }
@@ -131,6 +133,7 @@ export function SettingsPage(_: { leftCollapsed: boolean; onExpandLeft: () => vo
               {section === 'general' && <General />}
               {section === 'providers' && <Providers />}
               {section === 'imagegen' && <ImageGenSettings />}
+              {section === 'connectors' && <ConnectorsSettings />}
               {section === 'mcp' && <Mcp />}
               {section === 'github' && <GithubSection />}
               {section === 'exchange' && <ExchangeSettings />}
@@ -199,7 +202,7 @@ function General() {
         </Row>
       </Group>
       <Group title={t('Tokens')} hint={t('Ways to spend less without losing quality.')}>
-        <SavedSwitch k="context:compact" label="Compact context" hint="Each request starts fresh with short notes of the earlier turns; the agent reads old turns back only when it needs them." />
+        <SavedSwitch off k="context:compact" label="Compact context" hint="Each request starts fresh with short notes of the earlier turns; the agent reads old turns back only when it needs them." />
         <SavedSwitch k="model:smallTasks" label="Cheapest model for small tasks" hint="Git operations asked in a few words (push, merge, commit…) run on Claude Haiku." />
       </Group>
       <Group title={t('Notifications')} hint={t('When a run ends or the agent asks you something, while you are in another app.')}>
@@ -234,9 +237,9 @@ function General() {
 }
 
 /** An on/off app setting kept in the database (on unless turned off). */
-function SavedSwitch({ k, label, hint }: { k: 'context:compact' | 'model:smallTasks' | 'notify:desktop' | 'notify:sound'; label: string; hint: string }) {
+function SavedSwitch({ k, label, hint, off }: { /** Off unless turned on */ off?: boolean; k: 'context:compact' | 'model:smallTasks' | 'notify:desktop' | 'notify:sound'; label: string; hint: string }) {
   const [on, setOn] = useState<boolean | null>(null)
-  useEffect(() => void window.cm.setting.get(k).then((v) => setOn(v !== false)), [k])
+  useEffect(() => void window.cm.setting.get(k).then((v) => setOn(off ? v === true : v !== false)), [k, off])
   return (
     <Row label={t(label)} hint={t(hint)}>
       {on === null ? (

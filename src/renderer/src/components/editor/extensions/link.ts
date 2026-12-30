@@ -9,4 +9,5 @@ export const Link = TipTapLink.extend({
       },
     };
   },
-}).configure({ openOnClick: false });
+// A click opens the link in the browser (the main process hands window.open to the system browser)
+}).configure({ openOnClick: true });

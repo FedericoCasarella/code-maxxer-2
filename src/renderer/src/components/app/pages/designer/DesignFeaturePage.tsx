@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Pencil, ChevronDown, FileText, GitBranch, History, Image as ImageIcon, MessageSquare, Rocket } from 'lucide-react'
+import { ArrowLeft, MoreHorizontal, Pencil, ChevronDown, FileText, GitBranch, History, Image as ImageIcon, LogIn, MessageSquare, Rocket } from 'lucide-react'
 import type { DesignBoard, DesignEvent, DesignFeature, DesignStatus, ImageGenState, ImageProvider } from '@shared/designer'
 import { actions, useStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
@@ -70,12 +70,6 @@ export function DesignFeaturePage({ id }: { id: string }) {
       off()
     }
   }, [id])
-  // The feature's provider isn't connected but another one is: that one
-  useEffect(() => {
-    if (!f || !gen || gen[f.provider].ready) return
-    const other = PROVIDERS.find((p) => gen[p.id].ready)
-    if (other) void window.cm.designer.update(f.id, { provider: other.id })
-  }, [f?.provider, gen])
   // The designer's chat: its messages load without leaving this page
   useEffect(() => {
     if (f?.workspaceId) void actions.selectWorkspace(f.workspaceId, true)
@@ -116,9 +110,17 @@ export function DesignFeaturePage({ id }: { id: string }) {
           )}
         />
         <div className="flex-1" />
-        <Button className="no-drag" size="sm" variant="secondary" iconRight={<Pencil size={13} />} onClick={() => setEditing(true)}>
-          {t('Edit')}
-        </Button>
+        {/* The feature's actions, in one menu */}
+        <DropdownMenu
+          align="end"
+          width={180}
+          items={[{ label: t('Edit'), icon: <Pencil size={14} />, onSelect: () => setEditing(true) }]}
+          trigger={({ triggerProps }) => (
+            <button {...triggerProps} aria-label={t('Feature actions')} className="no-drag grid size-7 place-items-center rounded-md text-mute hover:bg-white/[.06] hover:text-ink aria-expanded:bg-white/[.06]">
+              <MoreHorizontal size={15} />
+            </button>
+          )}
+        />
       </header>
       {/* The board and the designer's sidebar, resizable like the app's panes (the sidebar wide enough for the prompt) */}
       <ResizablePanelGroup direction="horizontal" className="min-h-0 flex-1" onLayout={(sz) => saveSplit(sz[1])}>
@@ -160,14 +162,25 @@ export function DesignFeaturePage({ id }: { id: string }) {
                   designer={{
                     heading: t('What do you want to build?'),
                     controls: <ProviderPick f={f} />,
+                    // The picked provider can't generate: say so in the chat, with the one action that fixes it
                     blocked:
-                      gen && !PROVIDERS.some((p) => gen[p.id].ready)
-                        ? {
-                            title: t('No image generator connected'),
-                            text: t('Connect one in Settings → Image generation to start designing.'),
-                            action: { label: t('Open settings'), onClick: () => actions.openSettings('imagegen') }
-                          }
-                        : null
+                      !gen || gen[f.provider].ready
+                        ? null
+                        : f.provider === 'higgsfield'
+                          ? {
+                              title: t('Higgsfield is not connected'),
+                              text: t('Its sign-in expired or was never done: sign in to generate the previews with Higgsfield.'),
+                              action: {
+                                label: t('Sign in'),
+                                icon: <LogIn size={13} />,
+                                onClick: () => void window.cm.designer.higgsfieldConnect().then(setGen)
+                              }
+                            }
+                          : {
+                              title: t('GPT is not connected'),
+                              text: t('Connect it in Settings → Image generation to generate the previews.'),
+                              action: { label: t('Open settings'), onClick: () => actions.openSettings('imagegen') }
+                            }
                   }}
                 />
               </div>

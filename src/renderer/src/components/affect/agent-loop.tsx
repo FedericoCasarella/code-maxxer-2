@@ -39,6 +39,8 @@ export type LoopStep = {
   progress?: number;
   /** The tools it works with – small overlapping tiles with their logos on the card, by name in its card */
   tools?: { name: string; logo?: ReactNode }[];
+  /** code-maxxer: a step a proposed change adds, removes or edits – tinted green, red or amber (with preview) */
+  mark?: "added" | "removed" | "changed";
 };
 
 export type LoopBack = {
@@ -94,6 +96,8 @@ export type AgentLoopProps = {
   /** code-maxxer: the labels of the toggle under a step's cut description in its card */
   moreLabel?: string;
   lessLabel?: string;
+  /** code-maxxer: a pipeline that isn't running – the steps and the way back only: no header, status, times or counts */
+  preview?: boolean;
   className?: string;
 };
 
@@ -394,7 +398,7 @@ type Box = { s: LoopStep; i: number; x: number; y: number; w: number };
 type Arc = { l: LoopBack; id: string; from: Box; to: Box; d: string; head: string; chip: [number, number]; room: number };
 type Link = { i: number; head: string };
 
-export function AgentLoop({ steps, loops = [], artifacts = [], title = "Agent loop", subtitle, logo, iteration, onSelect, children, formatTime = took, moreLabel = "Show more", lessLabel = "Show less", className }: AgentLoopProps) {
+export function AgentLoop({ steps, loops = [], artifacts = [], title = "Agent loop", subtitle, logo, iteration, onSelect, children, formatTime = took, moreLabel = "Show more", lessLabel = "Show less", preview, className }: AgentLoopProps) {
   const root = useRef<HTMLElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(0);
@@ -591,7 +595,7 @@ export function AgentLoop({ steps, loops = [], artifacts = [], title = "Agent lo
         {css}
       </style>
 
-      <div className="ui-alp__head">
+      {preview ? null : <div className="ui-alp__head">
         <span className="ui-alp__title">
           <b dir="auto">{title}</b>
           {subtitle ? (
@@ -618,7 +622,7 @@ export function AgentLoop({ steps, loops = [], artifacts = [], title = "Agent lo
             </span>
           </span>
         ) : null}
-      </div>
+      </div>}
 
       <div ref={track} className="ui-alp__track">
         {all ? (
@@ -663,6 +667,8 @@ export function AgentLoop({ steps, loops = [], artifacts = [], title = "Agent lo
                   type="button"
                   className="ui-alp__step"
                   data-status={s.status}
+                  data-preview={preview ? "" : undefined}
+                  data-mark={s.mark}
                   data-dim={dimStep(b) ? "" : undefined}
                   style={{ left: b.x, top: b.y, width: b.w, "--ui-alp-i": b.i } as CSSProperties}
                   aria-expanded={isOpen}
@@ -689,13 +695,13 @@ export function AgentLoop({ steps, loops = [], artifacts = [], title = "Agent lo
                         {s.model ? <span>{s.model}</span> : null}
                       </span>
                     ) : null}
-                    <StatusIcon status={s.status} />
+                    {preview ? null : <StatusIcon status={s.status} />}
                   </span>
-                  <span className="ui-alp__step-sum" dir="auto">
+                  {preview ? null : <span className="ui-alp__step-sum" dir="auto">
                     {s.summary ?? (s.status === "queued" ? "Waiting for its turn" : " ")}
-                  </span>
+                  </span>}
                   <span className="ui-alp__step-meta">
-                    <span>{meta || "–"}</span>
+                    <span>{preview ? s.agent?.name : meta || "–"}</span>
                     {s.tools?.length ? (
                       <span className="ui-alp__tiles" aria-hidden="true">
                         {s.tools.slice(0, s.tools.length > 3 ? 2 : 3).map((t, k) => (
@@ -721,12 +727,14 @@ export function AgentLoop({ steps, loops = [], artifacts = [], title = "Agent lo
               const n = Math.max(0, a.l.count);
               const isOpen = open?.kind === "loop" && open.id === a.id;
               const words = a.l.label && !layout.stacked && a.room > 70;
+              if (preview && !words) return null;
               return (
                 <button
                   key={a.id}
                   type="button"
                   className="ui-alp__count"
-                  data-never={n ? undefined : ""}
+                  disabled={preview}
+                  data-never={n || preview ? undefined : ""}
                   data-lit={litArc(a) ? "" : undefined}
                   style={{ left: a.chip[0], top: a.chip[1], maxWidth: words ? a.room : undefined }}
                   aria-expanded={isOpen}
@@ -742,9 +750,11 @@ export function AgentLoop({ steps, loops = [], artifacts = [], title = "Agent lo
                       {a.l.label}
                     </span>
                   ) : null}
-                  <span key={n} className="ui-alp__count-n">
-                    {num(n)}×
-                  </span>
+                  {preview ? null : (
+                    <span key={n} className="ui-alp__count-n">
+                      {num(n)}×
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -813,12 +823,16 @@ export function AgentLoop({ steps, loops = [], artifacts = [], title = "Agent lo
       {openStep && open ? (
         <Card anchor={open.el} bounds={root} label={openStep.s.label} focusIn={open.kb} onClose={close}>
           <div className="ui-alp__card-top">
-            <span className="ui-alp__status" data-status={openStep.s.status}>
-              {STATUS[openStep.s.status]}
-            </span>
-            <span className="ui-alp__card-muted">
-              Step {openStep.i + 1} of {all}
-            </span>
+            {preview ? null : (
+              <>
+                <span className="ui-alp__status" data-status={openStep.s.status}>
+                  {STATUS[openStep.s.status]}
+                </span>
+                <span className="ui-alp__card-muted">
+                  Step {openStep.i + 1} of {all}
+                </span>
+              </>
+            )}
             <button type="button" className="ui-alp__card-close" aria-label="Close" onClick={() => close(true)}>
               <CloseIcon />
             </button>
@@ -862,7 +876,7 @@ export function AgentLoop({ steps, loops = [], artifacts = [], title = "Agent lo
               ))}
             </ul>
           ) : null}
-          <dl className="ui-alp__card-stats">
+          {preview ? null : <dl className="ui-alp__card-stats">
             <div>
               <dt>Time</dt>
               <dd>{ok(openStep.s.time) ? formatTime(openStep.s.time) : "–"}</dd>
@@ -875,8 +889,8 @@ export function AgentLoop({ steps, loops = [], artifacts = [], title = "Agent lo
               <dt>Ran</dt>
               <dd>{(runs.get(openStep.s.id) ?? 0) ? `${num(runs.get(openStep.s.id)!)}×` : "Not yet"}</dd>
             </div>
-          </dl>
-          {layout.arcs.some((a) => a.l.from === openStep.s.id || a.l.to === openStep.s.id) ? (
+          </dl>}
+          {!preview && layout.arcs.some((a) => a.l.from === openStep.s.id || a.l.to === openStep.s.id) ? (
             <ul className="ui-alp__card-list" aria-label="Loops">
               {layout.arcs
                 .filter((a) => a.l.from === openStep.s.id || a.l.to === openStep.s.id)
@@ -1086,6 +1100,18 @@ const css = /* css */ `
 .ui-alp__step[data-status="queued"] { background: var(--ui-alp-well); box-shadow: 0 0 0 0.5px var(--ui-alp-line); }
 .ui-alp__step[data-status="queued"] :is(.ui-alp__step-name, .ui-alp__step-model) { color: var(--ui-alp-muted); }
 .ui-alp__step[data-status="queued"] :is(.ui-alp__mark, .ui-alp__tile) { opacity: 0.45; }
+/* code-maxxer: a pipeline shown before it runs – full ink, and the steps a change touches in their own color */
+.ui-alp__step[data-preview] { background: var(--ui-alp-box); box-shadow: var(--ui-alp-shadow); }
+.ui-alp__step[data-preview] { grid-template-rows: 40px 18px; }
+.ui-alp__step[data-preview] .ui-alp__step-top { align-items: flex-start; }
+.ui-alp__step[data-preview] .ui-alp__mark { margin-top: 2px; }
+.ui-alp__step[data-preview] .ui-alp__step-name { display: -webkit-box; max-width: calc(100% - 21px); max-height: 36px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; color: var(--ui-alp-strong); }
+.ui-alp__step[data-preview] :is(.ui-alp__mark, .ui-alp__tile) { opacity: 1; }
+.ui-alp__step[data-mark="added"] { --ui-alp-tint: var(--ui-alp-ok); }
+.ui-alp__step[data-mark="removed"] { --ui-alp-tint: var(--ui-alp-bad); }
+.ui-alp__step[data-mark="changed"] { --ui-alp-tint: #e2a33a; }
+.ui-alp__step[data-mark] { background: color-mix(in srgb, var(--ui-alp-tint) 16%, var(--ui-alp-box)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ui-alp-tint) 60%, transparent); }
+.ui-alp__step[data-mark="removed"] .ui-alp__step-name { text-decoration: line-through; }
 /* The step running now: a soft wash in the agent's blue, a sheen running over it and a light grey shadow lifting it – no blue edge */
 .ui-alp__step[data-status="running"] { background: radial-gradient(90% 130% at 0% 0%, color-mix(in srgb, var(--ui-alp-agent) 14%, transparent), transparent 70%), radial-gradient(70% 120% at 100% 100%, color-mix(in srgb, var(--ui-alp-agent) 8%, transparent), transparent 70%), var(--ui-alp-box); box-shadow: var(--ui-alp-shadow-on), 0 4px 10px -4px rgba(0, 0, 0, 0.1); }
 .ui-alp__step[data-status="running"]::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--ui-alp-agent) 11%, transparent) 50%, transparent 70%); background-size: 250% 100%; animation: ui-alp-sheen 1.8s ease-in-out infinite; pointer-events: none; }

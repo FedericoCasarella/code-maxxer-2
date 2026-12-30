@@ -29,8 +29,11 @@ export function Card({ as = "div", interactive, selected, className, children, .
   // The footer sits on the gray tray under the white card – everything else goes inside the card
   const items = Children.toArray(children);
   const isFoot = (c: unknown) => isValidElement(c) && c.type === CardFooter;
-  const main = items.filter((c) => !isFoot(c));
+  // code-maxxer: a row on the tray above the card
+  const isTop = (c: unknown) => isValidElement(c) && c.type === CardTop;
+  const main = items.filter((c) => !isFoot(c) && !isTop(c));
   const foot = items.filter(isFoot);
+  const top = items.filter(isTop);
   return (
     <>
       {/* React 19 hoists this into <head> once, no matter how many cards render */}
@@ -43,6 +46,7 @@ export function Card({ as = "div", interactive, selected, className, children, .
         data-selected={selected ? "" : undefined}
         {...rest}
       >
+        {top}
         {main.length > 0 && <div className="ui-crd__card">{main}</div>}
         {foot}
       </Tag>
@@ -83,6 +87,13 @@ export type CardContentProps = ComponentPropsWithRef<"div">;
 
 export function CardContent({ className, ...rest }: CardContentProps) {
   return <div className={["ui-crd__body", className].filter(Boolean).join(" ")} {...rest} />;
+}
+
+export type CardTopProps = ComponentPropsWithRef<"div">;
+
+/** code-maxxer: a row on the tray above the card – where the card is about, who wrote it. Put it directly inside Card */
+export function CardTop({ className, ...rest }: CardTopProps) {
+  return <div className={["ui-crd__top", className].filter(Boolean).join(" ")} {...rest} />;
 }
 
 export type CardFooterProps = ComponentPropsWithRef<"div">;
@@ -168,6 +179,19 @@ const css = /* css */ `
   min-height: 40px;
   padding-block: 4px 0;
   padding-inline: var(--ui-crd-pad) 2px;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--ui-crd-faint);
+}
+/* code-maxxer: the tray row above the card, set like the footer */
+.ui-crd__top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 32px;
+  padding-block: 0 4px;
+  padding-inline: var(--ui-crd-pad) var(--ui-crd-pad);
   font-size: 12.5px;
   line-height: 18px;
   color: var(--ui-crd-faint);

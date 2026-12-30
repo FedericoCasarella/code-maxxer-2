@@ -84,6 +84,54 @@ export function App() {
   // Set on pointer down, before React re-renders: a heavy page (Plan mode's editor) can deliver the first moves
   // before dragSide is in the closure, and those must not be taken for keyboard steps (which re-sync the panes)
   const pointerDrag = useRef(false)
+  // A drag always ends when the pointer is let go, wherever: a handle that unmounted mid-drag never hears it
+  useEffect(() => {
+    const end = () => {
+      if (!pointerDrag.current) return
+      pointerDrag.current = false
+      setDragSide(null)
+      document.querySelectorAll('.ui-rsz[data-resizing]').forEach((g) => g.removeAttribute('data-resizing'))
+    }
+    window.addEventListener('pointerup', end, true)
+    window.addEventListener('pointercancel', end, true)
+    window.addEventListener('blur', end)
+    return () => {
+      window.removeEventListener('pointerup', end, true)
+      window.removeEventListener('pointercancel', end, true)
+      window.removeEventListener('blur', end)
+    }
+  }, [])
+  // TEMP (dev only) – the right drawer's resize sometimes won't move: a press near a handle that misses it, or a drag
+  // on it that moves nothing, goes to the log with what was on top and the panes' numbers. Removed once found.
+  const moved = useRef(0)
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
+    let press: { x: number; y: number; moved: number; side: string } | null = null
+    const handles = () => [...document.querySelectorAll<HTMLElement>('.ui-rsz > .ui-rsz__handle')]
+    const desc = (n: Element | null) => (n ? `${n.tagName.toLowerCase()}.${String((n as HTMLElement).className).slice(0, 90)}` : '-')
+    const down = (e: PointerEvent) => {
+      const near = handles().find((h) => Math.abs(h.getBoundingClientRect().left - e.clientX) <= 8)
+      if (!near) return
+      if (!near.contains(e.target as Node)) {
+        const stack = document.elementsFromPoint(e.clientX, e.clientY).slice(0, 4).map(desc).join(' > ')
+        void window.cm.logError?.('rsz-diag', `miss at ${e.clientX},${e.clientY} w=${window.innerWidth} on top: ${stack}`)
+        return
+      }
+      press = { x: e.clientX, y: e.clientY, moved: moved.current, side: near.getBoundingClientRect().left > window.innerWidth / 2 ? 'right' : 'left' }
+    }
+    const up = (e: PointerEvent) => {
+      const p = press
+      press = null
+      if (!p || Math.abs(e.clientX - p.x) < 12 || moved.current !== p.moved) return
+      const g = document.querySelector('.ui-rsz')
+      const panes = g ? [...g.children].filter((c) => c.hasAttribute('data-rsz-panel')).map((c) => `${c.id}:${(c as HTMLElement).offsetWidth}`).join(' ') : '-'
+      const over = document.elementsFromPoint(e.clientX, e.clientY).slice(0, 3).map(desc).join(' > ')
+      void window.cm.logError?.('rsz-diag', `stuck ${p.side} drag ${p.x}->${e.clientX} w=${window.innerWidth} left=${JSON.stringify(localStorage.getItem('cm2.pane.left'))} right=${JSON.stringify(localStorage.getItem('cm2.pane.right'))} panes=${panes} resizing=${g?.hasAttribute('data-resizing')} up over: ${over}`)
+    }
+    window.addEventListener('pointerdown', down, true)
+    window.addEventListener('pointerup', up, true)
+    return () => (window.removeEventListener('pointerdown', down, true), window.removeEventListener('pointerup', up, true))
+  }, [])
   const leftEl = useRef<HTMLDivElement | null>(null)
   const mainEl = useRef<HTMLDivElement | null>(null)
   const rightEl = useRef<HTMLDivElement | null>(null)
@@ -109,6 +157,7 @@ export function App() {
     const side = activeSide.current
     if (!side || !sizes.length) return
     const raw = (sizes[side === 'left' ? 0 : sizes.length - 1] * panesPx()) / 100
+    moved.current++
     if (side === 'left') left.drag(raw)
     else right.drag(raw)
     // Keyboard steps: back in sync right away (a drag syncs when it ends).
@@ -190,7 +239,9 @@ export function App() {
           </>
         )}
         <ResizablePanel ref={mainEl} id={`pane-main-${gen}`} defaultSize={mainPct} style={{ flex: '1 1 0px' }} className="flex">
-          <main className="flex min-w-0 flex-1 flex-col bg-panel">
+          {/* The page never scrolls as a whole (only its own lists do): the panel around it scrolls, and a scrollIntoView or a
+              slightly taller page moved the header and the composer off screen. clip, unlike hidden, can't be scrolled by code. */}
+          <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-clip bg-panel">
             <ErrorBoundary where={view} resetKey={`${view}:${selectedWs}`}>
             {view === 'issues' ? (
               <IssuesPage leftCollapsed={left.collapsed} onExpandLeft={() => left.setCollapsed(false)} />

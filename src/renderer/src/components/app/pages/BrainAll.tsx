@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { AtSign, BarChart3, Bot, Check, CircleDot, Clock, FolderGit2, Hash, Repeat, RotateCw, Scale, Trash2, Type, X } from 'lucide-react'
-import type { AgentSuggestion, GlobalBrain, GlobalRule, ProgressWeek, ProjectProgress, RecurringWork } from '@shared/learning'
+import { AtSign, BarChart3, Bot, Check, CircleDot, Clock, FileText, FolderGit2, Hash, Repeat, RotateCw, Scale, Trash2, Type, X } from 'lucide-react'
+import type { AgentSuggestion, GlobalBrain, GlobalRule, ProgressWeek, ProjectProgress, RecurringWork, UserGuide } from '@shared/learning'
 import { cn, timeAgoLabel } from '@/lib/utils'
 import { t } from '@/lib/i18n'
 import { SegmentedControl } from '../../affect/segmented-control'
@@ -12,8 +12,9 @@ import { Spinner } from '../../affect/spinner'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { KindIcon } from '../LearningPanel'
 import { usePersisted } from '@/lib/persist'
+import { CodeEditor } from '../editor/CodeEditor'
 
-type Tab = 'rules' | 'agents' | 'progress'
+type Tab = 'guide' | 'rules' | 'agents' | 'progress'
 
 /** The brain across every project: rules for all of them, agents for work that comes back, progress over time. */
 export function BrainAll({ toolbar }: { toolbar: (right: React.ReactNode, tabs: React.ReactNode) => React.ReactNode }) {
@@ -37,13 +38,15 @@ export function BrainAll({ toolbar }: { toolbar: (right: React.ReactNode, tabs: 
       onChange={setTab}
       aria-label={t('Section')}
       options={[
+        { value: 'guide', label: 'CLAUDE.md', icon: <FileText size={13} /> },
         { value: 'rules', label: t('Rules'), count: state?.rules.length ?? 0 },
         { value: 'agents', label: t('Agents'), count: agents.length },
         { value: 'progress', label: t('Progress') }
       ]}
     />
   )
-  const right = (
+  const g = useGuide()
+  const right = tab === 'guide' ? <div className="flex shrink-0 items-center gap-3 whitespace-nowrap">{g.toolbar}</div> : (
     <>
       {state?.sweepAt && !state.sweeping && <span className="text-[12px] text-mute">{t('Last look: {t}', { t: timeAgoLabel(new Date(state.sweepAt).toISOString()) })}</span>}
       <Button size="sm" variant="secondary" loading={!!state?.sweeping} iconRight={<RotateCw size={13} />} onClick={() => void window.cm.brainAll.sweep()}>
@@ -61,6 +64,7 @@ export function BrainAll({ toolbar }: { toolbar: (right: React.ReactNode, tabs: 
         ) : (
           <>
             {state.error && <p className="mb-3 text-[12.5px] text-bad">{t("The last look didn't finish: {error}", { error: state.error })}</p>}
+            {tab === 'guide' && <div className="flex h-full min-h-[480px] flex-col">{g.body}</div>}
             {tab === 'rules' && (
               <>
                 {proposedRules.length > 0 && (
@@ -268,4 +272,60 @@ function Progress({ weeks, projects, work }: { weeks: ProgressWeek[]; projects: 
       </section>
     </div>
   )
+}
+
+/** The user's guide for every project (one CLAUDE.md for all): written by IMPARA, refined every few messages of a chat. */
+export function useGuide() {
+  const [guide, setGuide] = useState<UserGuide | null>(null)
+  const [draft, setDraft] = useState('')
+  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    const load = () =>
+      void window.cm.brainAll.guide().then((x) => {
+        setGuide((prev) => {
+          // A new text from IMPARA or a review replaces the draft unless the user is editing it
+          setDraft((d) => (prev === null || d === prev.text ? x.text : d))
+          return x
+        })
+      })
+    load()
+    return window.cm.onEvent((e) => e.type === 'user-guide' && load())
+  }, [])
+  const dirty = !!guide && draft !== guide.text
+  const save = async () => {
+    if (!dirty || saving) return
+    setSaving(true)
+    await window.cm.brainAll.saveGuide(draft).finally(() => setSaving(false))
+  }
+  const toolbar = guide && (
+    <>
+      {dirty && <span className="text-[12px] text-warn">{t('Unsaved')}</span>}
+      <Button variant="ghost" size="sm" disabled={!dirty} onClick={() => setDraft(guide.text)}>
+        {t('Revert')}
+      </Button>
+      <Button size="sm" loading={saving} disabled={!dirty} onClick={() => void save()}>
+        {t('Save')}
+      </Button>
+      <Button size="sm" loading={guide.learning} disabled={dirty} onClick={() => void window.cm.brainAll.learnGuide()}>
+        {t('Learn')}
+      </Button>
+    </>
+  )
+  const body = !guide ? (
+    <div className="grid place-items-center py-14"><Spinner size={16} /></div>
+  ) : (
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      {guide.error && <p className="text-[12.5px] text-bad">{t(guide.error)}</p>}
+      <CodeEditor
+        filename="CLAUDE.md"
+            wrap
+        className="min-h-0 flex-1"
+        value={draft}
+        onChange={setDraft}
+        onSave={() => void save()}
+        placeholder={t('# How I work\n\n# How the agent must work\n\n# Guidelines')}
+      />
+    </div>
+  )
+  return { toolbar, body }
 }

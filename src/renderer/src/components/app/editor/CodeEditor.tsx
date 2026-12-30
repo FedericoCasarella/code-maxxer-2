@@ -5,8 +5,8 @@ import { base, Compartment, EditorState, EditorView, languageFor } from './cm'
 
 /** A controlled code editor (same look as the file tabs): text in, text out, language from the file name. */
 export function CodeEditor({
-  value, onChange, filename, placeholder, onSave, className
-}: { value: string; onChange: (v: string) => void; filename: string; placeholder?: string; onSave?: () => void; className?: string }) {
+  value, onChange, filename, placeholder, onSave, className, wrap
+}: { value: string; onChange: (v: string) => void; filename: string; placeholder?: string; onSave?: () => void; className?: string; /** Long lines wrap at the window's edge (prose, like CLAUDE.md) */ wrap?: boolean }) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   const lang = useRef(new Compartment())
@@ -22,6 +22,7 @@ export function CodeEditor({
           base({ onSave: () => cb.current.onSave?.() }),
           lang.current.of([]),
           placeholder ? placeholderExt(placeholder) : [],
+          wrap ? EditorView.lineWrapping : [],
           EditorView.updateListener.of((u) => u.docChanged && cb.current.onChange(u.state.doc.toString()))
         ]
       })

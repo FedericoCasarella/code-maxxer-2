@@ -17,7 +17,7 @@ export type FilesState = {
 }
 
 export type View = 'chat' | 'issues' | 'pipelines' | 'agents' | 'brain' | 'settings' | 'recon' | 'design' | 'security' | 'review' | 'automations' | 'docs' | 'database' | 'designer' | 'planner'
-export type SettingsSection = 'general' | 'providers' | 'agents' | 'skills' | 'imagegen' | 'mcp' | 'github' | 'exchange' | 'license' | 'about' | `project:${string}`
+export type SettingsSection = 'general' | 'providers' | 'agents' | 'skills' | 'imagegen' | 'connectors' | 'mcp' | 'github' | 'exchange' | 'license' | 'about' | `project:${string}`
 /** Tabs of the right drawer; more icons will join. */
 export type RightTab = 'jobs' | 'changes' | 'files' | 'scm' | 'plans' | 'learning' | 'report' | 'schedule' | 'browser' | 'terminal'
 
@@ -38,6 +38,8 @@ export type EditorTab = {
 export type Editors = { tabs: EditorTab[]; active: string | null }
 
 type State = {
+  /** An automation to open on the Automations page (set from a chat card), then cleared */
+  automationOpen: string | null
   view: View
   /** Design mode: the feature open on its board (null: the list) */
   designFeature: string | null
@@ -88,6 +90,8 @@ type State = {
   plans: Record<string, Plan[]>
   /** The plan the Plans tab scrolls to and highlights (opened from a chat card). */
   focusPlan: { id: string; tick: number } | null
+  /** Plan mode: a feature to show in the Gantt (a chat card asked for it) */
+  focusFeature: { id: string; tick: number } | null
   /** The agent Settings → Agents opens on (from a mention's "Open agent"). */
   focusAgent: string | null
   /** Open Recon on its Environments tab (set by "Set up in Recon" links) */
@@ -105,6 +109,7 @@ let state: State = {
   view: 'chat',
   designFeature: null,
   planId: null,
+  automationOpen: null,
   agents: [],
   folders: [],
   spaces: [],
@@ -150,6 +155,7 @@ let state: State = {
   editors: {},
   plans: {},
   focusPlan: null,
+  focusFeature: null,
   skillsTick: 0,
   nav: { back: false, forward: false },
   reconTab: null,
@@ -208,6 +214,26 @@ function upsert<T extends { id: string }>(list: T[], item: T): T[] {
   return next
 }
 
+/*
+ * The chat keeps a window of the conversation, never all of it: a long chat rendered whole slows the UI down.
+ * Scrolling up loads the page before and drops the far end below (and the other way round); the dropped end
+ * comes back from the database as a page when you scroll to it.
+ */
+const WINDOW = 120
+/** Whether each branch's chat sits at its bottom, set by the chat as you scroll: live messages trim the top only then */
+export const chatAtBottom = new Map<string, boolean>()
+/** Older and newer pages joined to the list, one copy of each message (a live one may come back from the database) */
+const join = (a: Message[], b: Message[]) => {
+  const ids = new Set(b.map((m) => m.id))
+  return [...a.filter((m) => !ids.has(m.id)), ...b]
+}
+/** The top cut down to the window, at a message the database knows (so the page before it can be loaded) */
+const trimTop = (list: Message[]): Message[] | null => {
+  if (list.length <= WINDOW) return null
+  for (let i = list.length - WINDOW; i > 0; i--) if (list[i].seq !== undefined) return list.slice(i)
+  return null
+}
+
 function emptyFiles(): FilesState {
   return { root: '', entries: new Map(), active: new Set(), touched: new Map(), version: 0 }
 }
@@ -230,7 +256,14 @@ function onEvent(e: EngineEvent) {
       // Viewing an older slice: new messages appear when you get back to the bottom.
       if (!exists && state.pages[e.workspaceId]?.hasNewer) break
       const keepSeq = list.find((m) => m.id === e.message.id)?.seq
-      set({ messages: { ...state.messages, [e.workspaceId]: upsert(list, keepSeq ? { ...e.message, seq: keepSeq } : e.message) } })
+      let next = upsert(list, keepSeq ? { ...e.message, seq: keepSeq } : e.message)
+      // A new message while you read the bottom: the oldest go (a few at a time, not one per message)
+      const cut = !exists && next.length > WINDOW + 20 && chatAtBottom.get(e.workspaceId) !== false ? trimTop(next) : null
+      if (cut) next = cut
+      set({
+        messages: { ...state.messages, [e.workspaceId]: next },
+        ...(cut ? { pages: { ...state.pages, [e.workspaceId]: { ...state.pages[e.workspaceId], hasOlder: true } } } : {})
+      })
       if (!exists && e.message.role === 'user') {
         const idx = state.chatIndex[e.workspaceId] ?? []
         set({ chatIndex: { ...state.chatIndex, [e.workspaceId]: [...idx, { id: e.message.id, seq: Number.MAX_SAFE_INTEGER, text: e.message.text.slice(0, 140), at: e.message.at }] } })
@@ -315,6 +348,9 @@ function onEvent(e: EngineEvent) {
     case 'agents':
       void actions.reloadAgents()
       break
+    case 'pipelines':
+      void actions.reloadPipelines()
+      break
     case 'skills':
       set({ skillsTick: state.skillsTick + 1 })
       break
@@ -373,6 +409,8 @@ export const actions = {
     void window.cm.licenseStatus().then((license) => set({ license }))
     void window.cm.updateStatus().then((update) => set({ update }))
     void actions.reloadModels()
+    // Models released while the app is open join the pickers by themselves
+    setInterval(() => void window.cm.listModels().then((models) => models.length && set({ models })).catch(() => {}), 3600_000)
     const space = spaces.some((x) => x.id === state.space) ? state.space : spaces[0]?.id ?? 'personal'
     set({ projects, workspaces, pipelines, usage, agents, folders, spaces, space, selectedProject: projects.find((p) => p.spaceId === space)?.id ?? null })
   },
@@ -423,6 +461,9 @@ export const actions = {
   /** Open the Plans tab on this plan. */
   closeQuitAsk() {
     set({ quitAsk: null })
+  },
+  focusFeature(featureId: string) {
+    set({ focusFeature: { id: featureId, tick: (state.focusFeature?.tick ?? 0) + 1 } })
   },
   focusPlan(planId: string) {
     set({ focusPlan: { id: planId, tick: (state.focusPlan?.tick ?? 0) + 1 } })
@@ -668,6 +709,13 @@ export const actions = {
     const back = workWs && state.workspaces.some((w) => w.id === workWs) ? workWs : null
     if (back) void actions.selectWorkspace(back)
     else set({ view: 'chat', selectedWs: null })
+    },
+  /** The Automations page, open on this automation */
+  openAutomation(id: string) {
+    set({ view: 'automations', automationOpen: id })
+  },
+  automationOpened() {
+    set({ automationOpen: null })
   },
   async reloadPipelines() {
     set({ pipelines: await window.cm.listPipelines() })
@@ -707,9 +755,12 @@ export const actions = {
     if (!pg?.hasOlder || pg.loading || first === undefined) return
     set({ pages: { ...state.pages, [id]: { ...pg, loading: true } } })
     const page = await window.cm.getMessagesPage(id, { before: first, limit: 40 })
+    const all = join(page.messages, state.messages[id] ?? [])
+    // Past the window: the bottom goes, and comes back as you scroll down to it
+    const cut = all.length > WINDOW
     set({
-      messages: { ...state.messages, [id]: [...page.messages, ...(state.messages[id] ?? [])] },
-      pages: { ...state.pages, [id]: { ...state.pages[id], hasOlder: page.hasOlder, loading: false } }
+      messages: { ...state.messages, [id]: cut ? all.slice(0, WINDOW) : all },
+      pages: { ...state.pages, [id]: { ...state.pages[id], hasOlder: page.hasOlder, hasNewer: state.pages[id]?.hasNewer || cut, loading: false } }
     })
   },
   /** Scrolled to the bottom of an older slice: append the next page. */
@@ -720,9 +771,11 @@ export const actions = {
     if (!pg?.hasNewer || pg.loading || last === undefined) return
     set({ pages: { ...state.pages, [id]: { ...pg, loading: true } } })
     const page = await window.cm.getMessagesPage(id, { after: last, limit: 60 })
+    const all = join(state.messages[id] ?? [], page.messages)
+    const cut = trimTop(all)
     set({
-      messages: { ...state.messages, [id]: [...(state.messages[id] ?? []), ...page.messages] },
-      pages: { ...state.pages, [id]: { ...state.pages[id], hasNewer: page.hasNewer, loading: false } }
+      messages: { ...state.messages, [id]: cut ?? all },
+      pages: { ...state.pages, [id]: { ...state.pages[id], hasOlder: state.pages[id]?.hasOlder || !!cut, hasNewer: page.hasNewer, loading: false } }
     })
   },
   /** Index click on a prompt that isn't loaded: load the slice around it. */

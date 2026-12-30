@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { ExternalLink, ImageUp, Play, RotateCcw, Square, TriangleAlert, Unlink } from 'lucide-react'
+import { ExternalLink, ImageUp, KeyRound, Pencil, Play, Plus, RotateCcw, Square, Trash2, TriangleAlert, Unlink } from 'lucide-react'
 import type { ProjectSettings as Settings } from '@shared/project'
 import type { DevServerState } from '@shared/design'
 import { actions, getState, useStore } from '@/lib/store'
-import { cn } from '@/lib/utils'
+import { cn, timeAgoLabel } from '@/lib/utils'
 import { t } from '@/lib/i18n'
 import { Switch } from '../../affect/switch'
 import { Spinner } from '../../affect/spinner'
@@ -14,6 +14,8 @@ import { Card, CardFooter, CardHeader } from '../../affect/card'
 import { ProjectAvatar, RemoveProjectDialog } from '../Sidebar'
 import { Group, Row } from './SettingsPage'
 import { BranchMultiPicker } from '../BranchPicker'
+import { IconButton } from '../../affect/icon-button'
+import { ConfirmDialog } from '../ConfirmDialog'
 
 const COLORS = ['#737373', '#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#8b5cf6', '#ec4899', '#3b82f6']
 const ENV_HINT = 'Runs with zsh in the branch folder. Has $CM_PROJECT_PATH, $CM_WORKTREE_PATH, $CM_BRANCH, $CM_PROJECT_NAME.'
@@ -142,6 +144,8 @@ export function ProjectSettings({ id }: { id: string }) {
           onSave={(archive) => save({ hooks: { archive } })}
         />
       </Group>
+
+      <Secrets projectId={id} />
 
       <Group title={t('Branches')}>
         <Row label={t('Hide merged branches')}>
@@ -284,3 +288,83 @@ function PreviewRow({ wsId }: { wsId: string }) {
   )
 }
 
+
+/**
+ * The project's secrets: the ones agents asked for in the chat, and any added here. Values are write-only: they are
+ * kept encrypted on this Mac and never shown again; agents get them as environment variables.
+ */
+function Secrets({ projectId }: { projectId: string }) {
+  const [list, setList] = useState<{ name: string; at: number }[]>([])
+  const [editing, setEditing] = useState<string | null>(null)
+  const [name, setName] = useState('')
+  const [value, setValue] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<string | null>(null)
+  const reload = () => void window.cm.secrets.list(projectId).then(setList)
+  useEffect(reload, [projectId])
+  // A card answered in the chat saves one too
+  useEffect(() => window.cm.onEvent((e) => e.type === 'message' && e.message.role === 'assistant' && e.message.blocks.some((b) => b.kind === 'ask' && b.secret && b.answer) && reload()), [projectId])
+
+  const save = async (n: string, v: string) => {
+    setError(null)
+    try {
+      await window.cm.secrets.set(projectId, n.trim(), v.trim())
+      setName('')
+      setValue('')
+      setEditing(null)
+      reload()
+    } catch (e) {
+      setError(t(String((e as Error).message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')))
+    }
+  }
+
+  return (
+    <Group title={t('Secrets')} icon={<KeyRound size={14} />} hint={t('API keys and tokens. Encrypted on this Mac, never shown again; agents get them as environment variables.')}>
+      {list.map((x) =>
+        editing === x.name ? (
+          <Row key={x.name} label={x.name}>
+            <div className="flex items-center gap-2">
+              <TextField size="sm" type="password" autoFocus autoComplete="off" className="w-[240px]" aria-label={x.name} placeholder={t('New value')} value={value} error={error ?? undefined}
+                onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && value.trim() && void save(x.name, value)} />
+              <Button size="sm" variant="ghost" onClick={() => (setEditing(null), setValue(''), setError(null))}>{t('Cancel')}</Button>
+              <Button size="sm" disabled={!value.trim()} onClick={() => void save(x.name, value)}>{t('Save')}</Button>
+            </div>
+          </Row>
+        ) : (
+          <Row key={x.name} label={x.name} hint={t('Updated {when}', { when: timeAgoLabel(x.at) })}>
+            <div className="flex items-center gap-1">
+              <IconButton size="sm" icon={<Pencil size={14} />} label={t('Change value')} onClick={() => (setEditing(x.name), setValue(''), setError(null))} />
+              <IconButton size="sm" icon={<Trash2 size={14} />} label={t('Delete')} onClick={() => setDeleting(x.name)} />
+            </div>
+          </Row>
+        )
+      )}
+      <Row label={t('Add a secret')}>
+        <div className="flex items-center gap-2">
+          <TextField size="sm" className="w-[180px]" inputClassName="font-mono" aria-label={t('Name')} placeholder="API_KEY" value={name} error={editing === null ? error ?? undefined : undefined}
+            onChange={(e) => setName(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '_'))} />
+          <TextField size="sm" type="password" autoComplete="off" className="w-[200px]" aria-label={t('Value')} placeholder={t('Value')} value={editing === null ? value : ''}
+            onChange={(e) => (setEditing(null), setValue(e.target.value))} onKeyDown={(e) => e.key === 'Enter' && name.trim() && value.trim() && void save(name, value)} />
+          <Button size="sm" variant="secondary" iconRight={<Plus size={13} />} disabled={!name.trim() || !value.trim() || editing !== null} onClick={() => void save(name, value)}>
+            {t('Add')}
+          </Button>
+        </div>
+      </Row>
+      {deleting && (
+        <ConfirmDialog
+          title={t('Delete {name}?', { name: deleting })}
+          confirmLabel={t('Delete')}
+          danger
+          onClose={() => setDeleting(null)}
+          onConfirm={async () => {
+            await window.cm.secrets.delete(projectId, deleting)
+            setDeleting(null)
+            reload()
+          }}
+        >
+          {t('Agents no longer get it, and the value cannot be recovered. Env files it was written to keep it.')}
+        </ConfirmDialog>
+      )}
+    </Group>
+  )
+}

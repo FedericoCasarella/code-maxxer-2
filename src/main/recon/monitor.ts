@@ -1,3 +1,4 @@
+import { net } from 'electron'
 import { httpCheck } from './cicd'
 import { rstore } from './store'
 
@@ -12,14 +13,25 @@ const fails = new Map<string, number>()
 const due = new Map<string, number>()
 const DOWN_AFTER = 3
 
+/** This machine reaches the internet: a check that fails without any answer while it does not is our network, not the site. */
+async function online(): Promise<boolean> {
+  if (!net.isOnline()) return false
+  const probe = (url: string) =>
+    fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(5_000) }).then(() => true, () => false)
+  return (await Promise.all(['https://1.1.1.1', 'https://www.gstatic.com/generate_204'].map(probe))).some(Boolean)
+}
+
 export function startMonitor(emit: Emit, enabled: () => boolean) {
   const tick = async () => {
     if (!enabled()) return
     const now = Date.now()
+    let reach: Promise<boolean> | null = null
     for (const env of await rstore.allMonitored()) {
       if ((due.get(env.id) ?? 0) > now) continue
       due.set(env.id, now + Math.max(15, env.interval_sec) * 1000)
       const r = await httpCheck(env.health_url!, env.expected_status)
+      // No answer at all and no internet here: nothing is known about the site, so nothing is recorded or opened
+      if (!r.ok && r.status === null && !(await (reach ??= online()))) continue
       await rstore.recordCheck(env.id, { ok: r.ok, status: r.status, ms: r.ms, error: r.error })
       const prev = env.monitor_state
       if (r.ok) {

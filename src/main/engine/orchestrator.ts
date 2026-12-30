@@ -1,5 +1,7 @@
+import { forRun as connectorsForRun } from './connectors'
 import { afterPipeline as afterPipelineDocs } from './docs'
-import { existsSync } from 'node:fs'
+import { guideRule, guideTick } from './guide'
+import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { awaitSetup, getProjectSettings } from './projectSettings'
 import { readFile } from 'node:fs/promises'
@@ -11,18 +13,21 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { listModels, opencodeBin, providerOf, usableModel } from './models'
 import { db, DATABASE_URL } from '../db'
-import { applyStep, decideWait, newRunState, pipelinePrompt } from './pipelines'
+import { applyStep, decideWait, newRunState, namedAgentsRule, pipelinePrompt } from './pipelines'
 import { recordClaudeRateLimit } from './usage'
-import { bridge, closeHeadless } from './browser'
-import { gitEnv } from './pushGate'
+import { bridge, closeHeadless, turnEnded } from './browser'
+import { gateEnv, gitEnv } from './pushGate'
 import { captureEnd, captureStart } from './changes'
 import { bin, shellEnv } from './bins'
 import { userPrimitiveHooks } from './primitiveHooks'
+import { secretEnv } from './projectSecrets'
 import * as plans from './plans'
 import { designProtocol, designRule } from './design'
 import { designerMcp, designerProtocol } from './designer'
 import { plannerProtocol } from './planner'
-import { afterRun, agentLessons, lessonsRule } from './learning'
+import { afterRun, agentLessons, captureBrain, hearAnswer, hearUser, lessonsRule } from './learning'
+import { beginLessons, checkAtEnd, sentBack, STOP_HOOK, TOOL_HOOK } from './lessonGate'
+import { bigNotes, bigNotesRule, notesSettings, NOTES_LIMIT } from './projectNotes'
 import { globalRulesRule, maybeSweep } from './brainAll'
 import { effectivePipeline, loopStatsRule, reviewLoop } from './loops'
 import { languageRule, reportLanguageRule } from './language'
@@ -42,16 +47,32 @@ const DB_RULE =
   'DATABASES: the user\'s database connections are reachable with mcp__cm2__db_list, db_schema and db_query (read-only unless the connection allows writes and the user asked for the change); use them instead of psql or scripts with credentials, and never print or ask for passwords. '
 const ASK_RULE =
   'QUESTIONS: when you need a decision only the user can make, call mcp__cm2__ask_user (two answers per question) instead of asking in prose. ' +
-  'The call waits for the answers and returns them: carry on with the same work right after, never end your turn to ask (a pipeline would stop).'
+  'The call waits for the answers and returns them: carry on with the same work right after, never end your turn to ask (a pipeline would stop). ' +
+  'SECRETS: when you need an API key, token or password, call mcp__cm2__secret_request instead of asking in prose or telling the user to edit an env file; never print, log or commit a secret\'s value. ' +
+  'OTHER REPOSITORIES: you work only in your branch folder. To touch any other repository or project (even one a message names), call mcp__cm2__project_link: the user is asked first; without their yes never edit, commit or create branches outside your folder.'
 
 /*
  * Questions asked mid-run: ask_user shows them in the chat and waits for the answers without ending the turn, so a
  * pipeline or a long job goes on where it was. The MCP waits in rounds (one bridge call can't last forever).
  */
-type PendingAsk = { wsId: string; questions: Extract<Block, { kind: 'ask' }>['questions']; answer?: string; /** Taken by Autonomo, not by the user */ auto?: boolean; wake: (() => void)[] }
+type AskBlock = Extract<Block, { kind: 'ask' }>
+type PendingAsk = { wsId: string; questions: AskBlock['questions']; secret?: AskBlock['secret']; link?: AskBlock['link']; pipeline?: AskBlock['pipeline']; answer?: string; /** Taken by Autonomo, not by the user */ auto?: boolean; wake: (() => void)[]; at: number; waited?: number }
 const pendingAsks = new Map<string, PendingAsk>()
 /** The live run of each branch puts the questions in its message */
-const askSinks = new Map<string, { autonomous?: boolean; show: (id: string, questions: Extract<Block, { kind: 'ask' }>['questions'], auto?: boolean) => void; answered: (id: string, text: string) => void }>()
+const askSinks = new Map<string, { autonomous?: boolean; show: (b: AskBlock, auto?: boolean) => void; answered: (id: string, text: string) => void; dropped: (id: string) => void }>()
+/** A question nobody waits for any more (the agent's call was aborted, e.g. by Claude Code's tool timeout): it leaves the chat */
+export function cancelAsk(id: string) {
+  const p = pendingAsks.get(id)
+  if (!p || p.answer !== undefined) return
+  pendingAsks.delete(id)
+  p.wake.splice(0).forEach((w) => w())
+  askSinks.get(p.wsId)?.dropped(id)
+}
+/** Before a new question: the branch's older ones whose call stopped waiting (no wait round for 6 minutes) go */
+function dropStale(wsId: string) {
+  const old = Date.now() - 6 * 60_000
+  for (const [id, p] of pendingAsks) if (p.wsId === wsId && p.answer === undefined && (p.waited ?? p.at) < old) cancelAsk(id)
+}
 /** The answer Autonomo marks, so the agent knows it chose (the MCP strips it) */
 export const AUTO_ANSWER = '__AUTO__\n'
 
@@ -63,23 +84,59 @@ export function openAsk(wsId: string, input: any): string {
     .map((q: any, i: number) => ({ id: `q${i}`, title: String(q.title), detail: q.detail ? String(q.detail) : undefined, primary: String(q.primary), secondary: String(q.secondary) }))
   if (!questions.length) return ''
   const id = 'ask_' + randomUUID().slice(0, 12)
+  dropStale(wsId)
   const sink = askSinks.get(wsId)
   // Autonomo: the recommended answers, at once; the questions stay in the chat as decided
   const auto = sink?.autonomous ? questions.map((q: { title: string; primary: string }) => `- ${q.title} → ${q.primary}`).join('\n') : undefined
-  pendingAsks.set(id, { wsId, questions, answer: auto, auto: !!auto, wake: [] })
-  sink?.show(id, questions, !!auto)
+  pendingAsks.set(id, { wsId, questions, answer: auto, auto: !!auto, wake: [], at: Date.now() })
+  sink?.show({ kind: 'ask', id, questions }, !!auto)
   if (auto) sink?.answered(id, auto)
   return id
+}
+/** A secret the agent needs: the chat shows a hidden field for it; the answer it gets back never holds the value */
+export function openSecretAsk(wsId: string, name: string, why: string, file?: string): string {
+  const id = 'ask_' + randomUUID().slice(0, 12)
+  const questions = [{ id: 'q0', title: why, primary: '', secondary: '' }]
+  const secret = { name, ...(file ? { file } : {}) }
+  dropStale(wsId)
+  pendingAsks.set(id, { wsId, questions, secret, wake: [], at: Date.now() })
+  askSinks.get(wsId)?.show({ kind: 'ask', id, questions, secret })
+  return id
+}
+/** Another project the agent wants to work in: the chat asks the user, and nothing happens there without a yes */
+export function openLinkAsk(wsId: string, project: string, branch: string): string {
+  const id = 'ask_' + randomUUID().slice(0, 12)
+  const questions = [{ id: 'q0', title: project, primary: '', secondary: '' }]
+  const link = { project, branch }
+  dropStale(wsId)
+  pendingAsks.set(id, { wsId, questions, link, wake: [], at: Date.now() })
+  askSinks.get(wsId)?.show({ kind: 'ask', id, questions, link })
+  return id
+}
+/** A change to a library pipeline the agent proposes: the chat shows what changes, and nothing is saved without a yes */
+export function openPipelineAsk(wsId: string, pipeline: NonNullable<AskBlock['pipeline']>): string {
+  const id = 'ask_' + randomUUID().slice(0, 12)
+  const questions = [{ id: 'q0', title: pipeline.name, primary: '', secondary: '' }]
+  dropStale(wsId)
+  pendingAsks.set(id, { wsId, questions, pipeline, wake: [], at: Date.now() })
+  askSinks.get(wsId)?.show({ kind: 'ask', id, questions, pipeline })
+  return id
+}
+/** Which branch asked, and for which secret or project */
+export const askInfo = (id: string) => {
+  const p = pendingAsks.get(id)
+  return p ? { wsId: p.wsId, secret: p.secret, link: p.link, pipeline: p.pipeline, waiting: p.answer === undefined } : null
 }
 /** A branch's questions still waiting for an answer (only while its run is there to take it) */
 export function openAsks(wsId: string): Extract<Block, { kind: 'ask' }>[] {
   if (!askSinks.has(wsId)) return []
-  return [...pendingAsks].filter(([, p]) => p.wsId === wsId && p.answer === undefined).map(([id, p]) => ({ kind: 'ask' as const, id, questions: p.questions }))
+  return [...pendingAsks].filter(([, p]) => p.wsId === wsId && p.answer === undefined).map(([id, p]) => ({ kind: 'ask' as const, id, questions: p.questions, ...(p.secret ? { secret: p.secret } : {}), ...(p.link ? { link: p.link } : {}), ...(p.pipeline ? { pipeline: p.pipeline } : {}) }))
 }
 /** Waits up to `ms` for the answer: the answer, or null to ask again */
 export async function waitAsk(id: string, ms: number): Promise<string | null> {
   const p = pendingAsks.get(id)
   if (!p) return ''
+  p.waited = Date.now()
   if (p.answer === undefined) await new Promise<void>((res) => {
     const t = setTimeout(res, ms)
     p.wake.push(() => (clearTimeout(t), res()))
@@ -159,6 +216,8 @@ export function answerAsk(id: string, text: string): boolean {
   p.answer = text
   p.wake.splice(0).forEach((w) => w())
   askSinks.get(p.wsId)?.answered(id, text)
+  // An answer can hold a rule too ("no, never on main")
+  void db.workspace(p.wsId).then((ws) => ws && hearAnswer(ws, id, text)).catch(() => {})
   return true
 }
 
@@ -169,7 +228,7 @@ const nudged = new Map<string, number>()
 const MAX_NUDGES = 3
 const running = new Map<string, ChildProcess>()
 
-export type ForkRequest = { name: string; prompt: string; base?: 'integration' | 'current' }
+export type ForkRequest = { name: string; /** The other branches the same message was sent to */ others?: string[]; base?: 'integration' | 'current' }
 type ForkHandler = (wsId: string, fork: ForkRequest, opts: SendOptions) => Promise<{ workspaceId: string; branch: string }>
 let forkHandler: ForkHandler | null = null
 /** main wires this: create the branch + worktree, then continue the conversation there. */
@@ -184,25 +243,43 @@ export const TERMINAL_RULE =
   'TERMINAL: run commands in the integrated terminal with mcp__cm2__terminal_run, so the user sees them in the Terminal panel and every step is traced there: ' +
   'starting the app, dev servers, watchers and anything long-running (never in your Bash tool, never with nohup, & or a background flag: in the terminal they keep running after your turn; give each server its own tab, e.g. tab "app"), ' +
   'and project commands – installs, builds, tests, lint, typecheck, migrations, scripts. Read a running one with mcp__cm2__terminal_read. ' +
-  'Keep your Bash tool for reading and searching only (git status/diff/log, ls, cat, grep). '
+  'Keep your Bash tool for reading and searching only (git status/diff/log, ls, cat, grep). ' +
+  'Never pkill or killall (with -f they match your own process, whose arguments hold this folder, and stop you): stop a server by its port (lsof -ti tcp:PORT -sTCP:LISTEN | xargs kill) or by a PID you checked. '
+/** The user's word comes first: above every other rule of the run, the mode (Sentient, pipelines) included. */
+const OBEY_RULE =
+  'THE USER\'S INSTRUCTIONS COME FIRST. This rule is above every other rule below, the Sentient mode, loops and plans included. ' +
+  '1) NO MEANS STOP: when the message is a no, a stop, a refusal or the user\'s anger at what you did ("no", "NO!", "fermo", "basta", "stop", "non questo"), ' +
+  'call no tool and start nothing: reply in one line asking what they want instead, then end your turn. ' +
+  '2) CERTAINTY FIRST: before any tool call, be 100% sure what the user wants done. When anything is unclear or open to more than one reading, ' +
+  'do not read, search, analyse, plan or start a loop to find out: ask the user one precise question with mcp__cm2__ask_user and stop. Keep asking until you are sure. ' +
+  '3) ONLY WHAT WAS ASKED: never do work the user did not ask for: no analyses, comparisons, plans, reviews or loops of your own. When they ask for X, do X. ' +
+  '4) NO WASTED TOKENS: never explore the code "to understand" when a question to the user settles it. Act as if your life depended on getting the request exactly right.'
+
 export /** How the agent closes a turn: what was done, short. */
 const REPLY_RULE =
-  'REPLIES: the user reads only your last message. ' +
+  'REPLIES: the user reads only your last message, as plain text: your thinking is never shown, so an answer written only there is lost. ' +
   'A QUESTION (how does X work, how do I do Y, why Z) gets the answer itself as that last message, written after your tool calls, plainly and complete enough to act on: ' +
   'no "Done:" shape, no ask_user, and never an offer to do it for them (a question about how to deploy, merge or run something is not a request to do it). ' +
   'After WORK they asked for, write it for someone who will not open the PR, the diff or the brain. ' +
   'Shape: "Done:" what changed, in terms of what they will see or can now do (a few short bullets); "Not done:" what you left out, could not finish or could not verify, and why (omit if nothing); ' +
   '"Your turn:" only an action they must take themselves outside this chat (restart the app, sign in somewhere), in one line (omit if none). Nothing else. ' +
-  'After work, a go-ahead you could act on yourself (merge it, push it, deploy it, fix what you found, carry on) is never a "Your turn:" line or a "tell me and I will": ' +
-  'after the summary call mcp__cm2__ask_user with that one question and two answers in the user\'s language, e.g. "Sì, mergia" / "No, lascia così", then do what they pick. ' +
+  'After work, a go-ahead you could act on yourself (fix what you found, carry on with the next step) is never a "Your turn:" line or a "tell me and I will": ' +
+  'after the summary call mcp__cm2__ask_user with that one question and two answers in the user\'s language, e.g. "Sì, correggi" / "No, lascia così", then do what they pick. Merging, pushing and deploying are never that question (see MERGES). ' +
   'Never write internal ids (brain, issue, node, run or deploy ids), commit hashes, lists of what you checked or which tests you skipped, notes you saved in the brain, or open items unrelated to this request. ' +
   'No recap of the request, no narration of your steps, no explanations they did not ask for, no closing offers. Full detail only when they ask for it.'
+/** In every run, pipelines included: finished work stays on its branch until the user asks for more. */
+const MERGE_RULE =
+  'MERGES: work ends committed on its own branch. Never merge it into main or another branch, push it, open a pull request or deploy it on your own, ' +
+  'and never propose or ask it either (not in the reply, not with mcp__cm2__ask_user): the user says so when they want it. ' +
+  'Do it only when the user\'s own message asks for it, or when a step of the pipeline you are running is that very step, and only for the branch they named. ' +
+  'A rule of the user about merges, main or releases (in this chat, the lessons, the project notes or the brain) wins over everything else here.'
 const COMMIT_RULE =
   'STANDING INSTRUCTION FROM THE USER (this is the user explicitly asking you to commit, every time): when you finish a change they asked for and its checks pass, commit it before replying: git add -A && git commit -m "<type>: <what changed>" on the current branch. One commit per logical change, conventional type (feat/fix/refactor/test/docs/chore). Never push, never amend, never rewrite history. In your reply just say it is committed (no hash). ' +
   'When the user does ask for a push: git push asks them in the app first and waits; if it is refused, tell them and stop. Never use --no-verify.'
 const FILE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 // Agent: subagents in parallel, each with its own context (only their summary comes back).
-const AGENT_TOOLS = 'Bash,Read,Edit,Write,Glob,Grep,Agent'
+// ToolSearch: the connectors' tools (hundreds) are found when needed instead of filling every context
+const AGENT_TOOLS = 'Bash,Read,Edit,Write,Glob,Grep,Agent,ToolSearch'
 
 const lines = (s: unknown) => (typeof s === 'string' && s.length ? s.split('\n').length : 0)
 
@@ -236,6 +313,37 @@ const publishQueue = (wsId: string) =>
 
 export const listQueue = (wsId: string) => (queues.get(wsId) ?? []).map((q) => q.item)
 
+// ─── aside: a message read by the running agent after its next step, without stopping the turn ───
+// The app writes it to the branch's inbox file; a PostToolUse hook hands it to the agent and removes the file.
+const inboxDir = join(homedir(), '.code-maxxer-2', 'inbox')
+const inboxFile = (wsId: string) => join(inboxDir, `${wsId}.json`)
+const asides = new Map<string, { texts: string[]; opts: SendOptions }>()
+/** Runs that can read the inbox (Claude, with the hook) */
+const inboxable = new Set<string>()
+const inboxHook = (wsId: string) => {
+  const f = inboxFile(wsId).replace(/'/g, `'\\''`)
+  return { matcher: '*', hooks: [{ type: 'command' as const, command: `f='${f}'; mv "$f" "$f.r" 2>/dev/null && { cat "$f.r"; rm -f "$f.r"; }; exit 0`, timeout: 5 }] }
+}
+function writeInbox(wsId: string) {
+  const a = asides.get(wsId)
+  if (!a?.texts.length) return
+  const additionalContext =
+    '[The user sent this while you work. Read it now. If it asks you something, answer it first, in a short message to the user, before your next tool call; ' +
+    'then keep going with your task unless it asks you to change course or stop.]\n\n' +
+    a.texts.join('\n\n')
+  mkdirSync(inboxDir, { recursive: true })
+  writeFileSync(inboxFile(wsId), JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext } }))
+}
+/** Asides the agent never read (the turn ended first): they go to the queue as normal messages, already shown in the chat */
+function unreadAsides(wsId: string): { texts: string[]; opts: SendOptions } | null {
+  const a = asides.get(wsId)
+  asides.delete(wsId)
+  const f = inboxFile(wsId)
+  if (!existsSync(f)) return null
+  try { unlinkSync(f) } catch { /* gone */ }
+  return a?.texts.length ? a : null
+}
+
 function findQueued(id: string): { wsId: string; i: number } | null {
   for (const [wsId, q] of queues) {
     const i = q.findIndex((x) => x.item.id === id)
@@ -267,7 +375,11 @@ export function steer(id: string) {
   publishQueue(f.wsId)
   if (running.has(f.wsId)) {
     steered.add(f.wsId)
-    stop(f.wsId, 'SIGINT')
+    // SIGTERM: Claude Code takes a SIGINT as "cancel this request" and keeps going (it took 3-4 presses to stop it).
+    // Still alive after 5 seconds: killed, so the steered prompt always runs.
+    const p = running.get(f.wsId)
+    stop(f.wsId, 'SIGTERM')
+    setTimeout(() => running.get(f.wsId) === p && stop(f.wsId, 'SIGKILL'), 5000)
   }
   else void runNext(f.wsId)
 }
@@ -278,8 +390,8 @@ async function runNext(wsId: string) {
   // The prompts queued after it with the same settings go in the same turn: one run, each still its own message
   const group = [next]
   const same = (o: SendOptions) =>
-    o.model === next.opts.model && o.effort === next.opts.effort && o.fullAccess === next.opts.fullAccess && !!o.autonomous === !!next.opts.autonomous && JSON.stringify(o.mode) === JSON.stringify(next.opts.mode) && !o.forkFrom && !o.userMessageId
-  while (q!.length && !next.opts.forkFrom && !next.opts.userMessageId && same(q![0].opts)) group.push(q!.shift()!)
+    o.model === next.opts.model && o.effort === next.opts.effort && o.fullAccess === next.opts.fullAccess && !!o.autonomous === !!next.opts.autonomous && JSON.stringify(o.mode) === JSON.stringify(next.opts.mode) && !o.forkFrom && !o.userMessageId && !o.shown
+  while (q!.length && !next.opts.forkFrom && !next.opts.userMessageId && !next.opts.shown && same(q![0].opts)) group.push(q!.shift()!)
   publishQueue(wsId)
   const opts: SendOptions =
     group.length === 1
@@ -310,6 +422,15 @@ async function recentContext(wsId: string): Promise<string> {
   )
   return lines.length ? `Conversation so far (handled by another model):\n${lines.join('\n')}\n\nNew request:\n` : ''
 }
+
+/**
+ * The request always travels as the user wrote it. An agent used to reword it for the pipeline or the new branch, and
+ * things nobody asked for came out: now it can only pass it on.
+ */
+const REQUEST_RULE =
+  'THE REQUEST is the user\'s own message, word for word: nobody reworded it for you. When it is short or refers to something ("ok, do it", "the second one"), what it means is in the conversation before it: ' +
+  'the user\'s earlier messages and answers, and the reply they were answering. Do that and nothing more: where your reading and their words differ, their words win. ' +
+  'Pass their words on as they are to every subagent you brief too.'
 
 function segmentPrompt(handoff: string, task: string): string {
   return `You take over a pipeline run from a previous agent (different model).\nOriginal task: ${task}\n\nHandoff from the previous agent:\n${handoff || '(none)'}\n\nOpen issues are in the brain (mcp__cm2__brain_search kind=issue open=true). Continue from the node the protocol says.`
@@ -366,6 +487,10 @@ const RESUME_PROMPT =
  * At launch: branches still marked running lost their agent when the app quit.
  * Close the cut-off turn and continue it in the same session.
  */
+/** Branches whose cut runs another part of the app picks up itself (the plan's execution restarts them clean) */
+let resumeSkip: (wsId: string) => Promise<boolean> = async () => false
+export const setResumeSkip = (f: (wsId: string) => Promise<boolean>) => void (resumeSkip = f)
+
 export async function resumeCutRuns(emit: Emit, mcpScript: string): Promise<void> {
   for (const ws of await db.workspaces()) {
     if (ws.status !== 'running' || running.has(ws.id)) continue
@@ -382,6 +507,8 @@ export async function resumeCutRuns(emit: Emit, mcpScript: string): Promise<void
       await db.saveMessage(ws.id, last)
       emit({ type: 'message', workspaceId: ws.id, message: last })
     }
+    // Picked up by its owner (the plan's execution resumes its features itself)
+    if (await resumeSkip(ws.id).catch(() => false)) continue
     const saved = await db.getSetting<Pick<SendOptions, 'model' | 'effort' | 'mode' | 'fullAccess' | 'autonomous'>>(`opts:${ws.id}`)
     if (!saved || !ws.sessionId) {
       emit({ type: 'workspace', workspace: await db.updateWorkspace(ws.id, { status: 'done' }) })
@@ -401,6 +528,19 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
   if (!ws) throw new Error('Workspace not found')
   lastEmit = emit
   lastScript = mcpScript
+  if (running.has(ws.id) && opts.aside && inboxable.has(ws.id)) {
+    // Busy, sent aside: shown in the chat now, read by the agent after its next step
+    const user: Message = { id: randomUUID(), role: 'user', text: opts.text, at: Date.now() }
+    await db.saveMessage(ws.id, user)
+    void hearUser(ws, user.id, opts.text)
+    emit({ type: 'message', workspaceId: ws.id, message: user })
+    // The hook took the earlier ones already when the file is gone
+    const prev = existsSync(inboxFile(ws.id)) ? asides.get(ws.id)?.texts ?? [] : []
+    asides.set(ws.id, { texts: [...prev, opts.text], opts })
+    writeInbox(ws.id)
+    guideTick(ws.id, isRunning)
+    return
+  }
   if (running.has(ws.id)) {
     // Busy: queue it, it runs when this turn ends.
     const q = queues.get(ws.id) ?? []
@@ -417,17 +557,26 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
   let currentUserId: string | null = null
   const sentIds = new Set<string>()
   // Skills the user picked from the / menu: /slug in the text. They load in this chat and lead this request.
-  const slashed = await slashSkills(opts.batch?.map((b) => b.text).join('\n') ?? opts.text)
+  // The queued prompts behind this text, each its own bubble: only when this text is theirs. A follow-up turn (the fork's
+  // prompt, a pipeline's task, a nudge) carries the earlier options over, and it showed the user's prompts again.
+  const batch = opts.batch && opts.batch.map((b) => b.text).join('\n\n') === opts.text ? opts.batch : undefined
+  const slashed = await slashSkills(batch?.map((b) => b.text).join('\n') ?? opts.text)
   for (const s of slashed) await attach(pool, ws.id, s.id, null)
   if (slashed.length) emit({ type: 'skills', workspaceId: ws.id })
-  if (!opts.segment && !opts.resumeCut) {
+  if (!opts.segment && !opts.resumeCut && !opts.shown) {
     // Queued prompts sent together: each one its own bubble, the run answers them all
-    for (const part of opts.batch ?? [{ text: opts.text, attachments: opts.attachments }]) {
-      const user: Message = { id: (!opts.batch && opts.userMessageId) || randomUUID(), role: 'user', text: part.text, at: Date.now(), ...(part.attachments?.length ? { attachments: part.attachments } : {}), ...(opts.rewrittenBy ? { rewrittenBy: opts.rewrittenBy } : {}), ...(opts.notice ? { notice: opts.notice } : {}), ...(slashed.length ? { skills: slashed.filter((s) => part.text.includes('/' + s.slug)) } : {}) }
+    for (const part of batch ?? [{ text: opts.text, attachments: opts.attachments }]) {
+      const user: Message = { id: (!batch && opts.userMessageId) || randomUUID(), role: 'user', text: part.text, at: Date.now(), ...(part.attachments?.length ? { attachments: part.attachments } : {}), ...(opts.notice ? { notice: opts.notice } : {}), ...(slashed.length ? { skills: slashed.filter((s) => part.text.includes('/' + s.slug)) } : {}) }
       currentUserId = user.id
       sentIds.add(user.id)
       await db.saveMessage(ws.id, user)
       emit({ type: 'message', workspaceId: ws.id, message: user })
+      // Every few of the user's messages, the guide learns from this chat
+      if (!opts.notice) {
+        guideTick(ws.id, isRunning)
+        // A rule in it is on disk before the run starts, so this very run already gets it
+        await hearUser(ws, user.id, part.text)
+      }
     }
   }
 
@@ -435,7 +584,7 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
     id: randomUUID(), role: 'assistant', blocks: [], at: Date.now(), done: false
   }
   // A new request of the user: its commits become one change request when it's over (see changes.ts)
-  if (!opts.segment && !opts.resumeCut && !opts.resumeRun) void captureStart(ws.id, ws.worktreePath, currentUserId, opts.notice ?? opts.text)
+  if (!opts.segment && !opts.resumeCut && !opts.resumeRun) void captureStart(ws.id, ws.worktreePath, currentUserId ?? [...(await db.messages(ws.id))].reverse().find((m) => m.role === 'user')?.id ?? null, opts.notice ?? opts.text)
 
   // Pipeline mode: the run state lives here (mirror) and in the MCP server (authority).
   let run: PipelineRunState | null = null
@@ -456,6 +605,8 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
   let segment: string[] | null = null
   let pipelineDef: Pipeline | null = null
   const runId = opts.segment?.runId ?? opts.resumeRun ?? randomUUID()
+  // On main (or another integration branch) nothing changes: the work moves to its own branch, loops included.
+  const integration = await onIntegrationBranch(ws)
   if (opts.mode.kind === 'pipeline') {
     const mode = opts.mode
     const found = await db.pipeline(mode.pipelineId)
@@ -482,10 +633,13 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
     for (let i = start; i < p.nodes.length && (p.nodes[i].skip || modelOf(i) === model); i++) if (!p.nodes[i].skip) segment.push(p.nodes[i].id)
     // A loop target before `start` is still ours if it has our model.
     for (const n of p.nodes) if (!n.skip && (n.model || base) === model && !segment.includes(n.id)) segment.push(n.id)
-    // The task here may be the orchestrator's rewrite (often in English): the language comes from the settings, not from it.
-    appendPrompt = (await reportLanguageRule()) + '\n\n' + REPLY_RULE + '\n\n' + pipelinePrompt(p, await db.agents(), { only: segment, startAt: p.nodes[start]?.id, multi: p.nodes.some((n, i) => !n.skip && modelOf(i) !== base) })
+    // The language comes from the settings, not from the task.
+    appendPrompt = (await reportLanguageRule()) + '\n\n' + REPLY_RULE + '\n\n' + REQUEST_RULE + '\n\n' + pipelinePrompt(p, await db.agents(), { only: segment, startAt: p.nodes[start]?.id, multi: p.nodes.some((n, i) => !n.skip && modelOf(i) !== base) }) +
+      (integration ? '\n\n' + (await mainBranchRule(ws, true)) : '')
     if (opts.resumeRun && run.current)
       appendPrompt += `\n\nRESUMING: the run goes on; the user's message says why (their decision, or a node left without a verdict). Continue the pipeline from [${run.current}] following the protocol (call pipeline_step running for it).`
+    else if (opts.resumeRun)
+      appendPrompt += `\n\nTHE RUN HAS NOT STARTED: the agent before you ended its turn without opening any node. Start it now: call pipeline_step {node:"${p.nodes[start]?.id}", status:"running"} first, then follow the protocol to the end.`
     if (opts.segment) msg.blocks.push({ kind: 'handoff', id: randomUUID(), model, toNode: p.nodes[start]?.label ?? '', text: opts.segment.handoff })
     await db.saveRun(ws.id, run)
     emit({ type: 'pipeline', workspaceId: ws.id, state: run })
@@ -501,21 +655,20 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
           'Do it yourself only when nothing in the files changes: questions, explanations, reading or searching the code, git operations (commit, push, merge, branches), ' +
           'and setting things up in the app (automations, skills, agents, scans). ' +
           'SIZE THE LOOP TO THE CHANGE: the library loops below are for real work (a feature, a refactor, a bug across files). ' +
-          'A small, contained change (a value in a config, a port, an env var, a text, a style, a fix in one or two files) never gets them: ' +
+          'A small, contained change (a value in a config, a port, an env var, a text, a style, removing or tweaking a component, a fix in up to three files, tests included) never gets them, even when it touches tests or changes behaviour: ' +
           'make a flash pipeline with mcp__cm2__pipeline_flash, with only the steps it needs, usually Build then a check: a script node with the repo\'s own command (typecheck, tests, build: no AI, no tokens) when one proves the change, else a short QA; add Security only when the change touches auth, secrets, input or exposure. ' +
           'Flash pipelines are made for this task and not saved in the library. Otherwise pick the library loop that fits with mcp__cm2__pipeline_start. ' +
           'Before anything else call mcp__cm2__route_explain with your choice and one short sentence on why (the user sees it):\n' +
           pls.map((p) => `- ${p.id}: ${p.name} — ${p.description} (${p.nodes.map((n) => n.label).join(' → ')})`).join('\n') + '\n' +
           ((r) => (r ? r + '\n' : ''))(await loopStatsRule(ws.projectId))
         : 'You are the code-maxxer orchestrator in direct mode: act on the files yourself. ') +
-      'Use mcp__cm2__brain_search before re-investigating known problems and mcp__cm2__brain_record to save issues, lessons and decisions worth keeping. ' +
+      'BRAIN: search it (mcp__cm2__brain_search) before investigating a problem. Before your final reply, record with mcp__cm2__brain_record every root cause you found, bug you fixed, decision taken and gotcha of this codebase that cost time (one entry each, specific: files, commands, cause, fix): the next agents start from it. ' +
       'When your work fixes an open issue (one the user names, or one brain_search kind=issue open=true lists), mark it resolved with mcp__cm2__brain_resolve {id} once verified: open issues stay on the board and on GitHub until you do. ' +
-      (await mainBranchRule(ws)) +
+      (await specialistsRule()) +
+      (await mainBranchRule(ws, integration)) +
       (await projectNotesRule(ws)) +
       COMMIT_RULE + ' ' + TERMINAL_RULE + BROWSER_RULE + ' ' + PLAN_RULE + ' ' + ASK_RULE + ' ' + WATCH_RULE + DB_RULE + (designerRole || plannerRole || (await designProtocol(ws.id)) || designRule(ws.worktreePath)) +
       (opts.planFirst ? ' PLAN MODE: before changing any file, propose the plan with mcp__cm2__plan_propose and wait until the user approves it.' : '') +
-      ((r) => (r ? '\n\n' + r : ''))(await lessonsRule(ws.projectId)) +
-      ((r) => (r ? '\n\n' + r : ''))(await globalRulesRule()) +
       (await linkedRule(ws.id)) +
       '\n\nMORE THAN ONE REPO: when a request spans several repositories (a frontend and its backend, two repos inside your folder, another project of the workspace), ' +
       'find them first (folders with a .git inside yours, mcp__cm2__projects_list) and check how they connect (API base URLs, shared types, env, docs); ' +
@@ -523,6 +676,8 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
       'each in its own folder; commit each repo on its own.' +
       '\n\nAUTOMATIONS: when the user wants something to happen on its own (every morning, on push, on new commits, a check on each change), ' +
       'set it up with mcp__cm2__automation_save (see automation_list first to avoid duplicates).' +
+      '\n\nLIBRARY PIPELINES: when the user asks to change one (add, remove or change a step for every future run), read it with mcp__cm2__pipeline_read and propose the change with mcp__cm2__pipeline_edit: ' +
+      'the user approves it in the chat before it is saved. Only when they ask for it, never on your own.' +
       '\n\nPARALLEL WORK: for independent pieces (searching several areas, changes to separate files, checks), start several subagents with the Agent tool ' +
       'in ONE message so they run at the same time. Give each a short, complete brief (files, goal, what to report) and ask for a short report: ' +
       'their reading stays in their context, only the summary reaches yours. Don\'t use them for small tasks or for pieces that touch the same files.' +
@@ -536,40 +691,54 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
       '\n\nSKILLS ON DEMAND: when you struggle with a kind of work (the user corrected you on the same thing twice, a check keeps failing, you lack know-how: animations, accessibility, SEO…) ' +
       'and no installed skill covers it (mcp__cm2__skill_list), look for a well-made skill online: `gh search code "filename:SKILL.md <topic>"`, `gh search repos "<topic> claude skill"`, ' +
       'github.com/anthropics/skills; read the candidates\' SKILL.md (curl the raw file) and pick the best one, then ask with mcp__cm2__skill_propose. Never install one without that approval. Propose every skill the work needs in one go, then stop and wait: do not start the work until the user has decided (a message tells you).' +
-      '\n\nAGENT PROPOSALS: the app learns from how it is used. When, over several messages here, the user keeps teaching you how to do a repeatable kind of work ' +
-      '(their taste, rules, checklists: e.g. how to review and fix a landing page design) and no agent does it yet, propose to consolidate it with mcp__cm2__agent_propose: ' +
-      'a name, one sentence why, and standing instructions with everything they taught. When they use an @agent and correct it, propose updating that agent (same handle) with the correction. ' +
+      '\n\nAGENT PROPOSALS: the app learns from how it is used. As soon as a request is a kind of specialised work that will come back ' +
+      '(a design review, copywriting, SEO, a data migration, the user\'s own checklist or taste) and no agent covers it, propose a specialist with mcp__cm2__agent_propose: ' +
+      'a name, one sentence why, and standing instructions built from the request, the project and anything the user taught. When they use an @agent and correct it, propose updating that agent (same handle) with the correction. ' +
       'Not for one-off tasks; at most once per chat and topic; then carry on with the request.' +
       '\n\nYOU RUN THE WHOLE APP: Cyber Security and the servers are yours too. To scan or check security (code, production, staging, malware…) call mcp__cm2__security_scan with a focus; ' +
       'to see scores and open findings mcp__cm2__security_status; to fix them, fix the code (or the server through env_exec when the user asked), verify, then mcp__cm2__security_update. ' +
       'Servers: mcp__cm2__env_info, then mcp__cm2__env_exec (SSH shell), mcp__cm2__env_files (read, write, delete files over FTP/SFTP/SSH) and mcp__cm2__env_upload (publish files, with a progress bar in the chat). They use the access stored in Recon: never ask the user for server passwords and never hand them a script to upload by hand. ' +
       'Recon is yours too: set up or rename environments, monitoring, incidents, the CI/CD pipeline, its secrets and deploys with mcp__cm2__recon — do it yourself instead of asking the user to click through Recon.'
   }
+  if (opts.forked)
+    appendPrompt +=
+      `\n\nNEW BRANCH: the user's message was sent here from another chat, and this branch (${ws.branch}) was just made for it: don't fork again for it, do it here. ${opts.mode.kind === 'pipeline' ? '' : REQUEST_RULE}` +
+      (opts.forked.others.length ? ` The same message also went to ${opts.forked.others.join(', ')}: do only the part this branch's name stands for (${opts.forked.name}), the rest is done there.` : '')
+  const bigRule = bigNotesRule(ws.worktreePath)
+  if (bigRule) appendPrompt += '\n\n' + bigRule
+  // What the user taught holds in every run, a pipeline's nodes included.
+  for (const rule of [await lessonsRule(ws.projectId), await globalRulesRule()]) if (rule) appendPrompt += '\n\n' + rule
   // Custom agents called with @handle: their skills load in this chat and their instructions lead this request.
   const called = await calledAgents(opts.text)
   for (const a of called) for (const sid of a.skills ?? []) await attach(pool, ws.id, sid, a.handle ?? a.name)
   if (called.some((a) => a.skills?.length)) emit({ type: 'skills', workspaceId: ws.id })
+  // In a pipeline the run comes first: an agent named in the task helps at its step, it never takes the run's place
+  const leads = opts.mode.kind !== 'pipeline'
+  if (called.length && !leads) appendPrompt += '\n\n' + namedAgentsRule(called)
   const loaded = await chatSkills(pool, ws.id)
   if (loaded.length) appendPrompt += '\n\n' + skillsRule(loaded)
   if (slashed.length)
     appendPrompt += `\n\nSKILLS ATTACHED TO THIS REQUEST by the user (${slashed.map((s) => '/' + s.slug).join(', ')}): read each one's SKILL.md before you start, and follow it for this work.`
+  // Above everything else: a no stops, unclear requests get a question, nothing that was not asked.
+  appendPrompt = OBEY_RULE + '\n\n' + MERGE_RULE + '\n\n' + ((g) => (g ? g + '\n\n' : ''))(await guideRule()) + appendPrompt
 
   const mcpConfig = {
     mcpServers: {
       cm2: {
         command: process.execPath,
         args: [mcpScript],
+        // The app's own tools are always at hand, never behind a search
+        alwaysLoad: true,
         env: {
           ELECTRON_RUN_AS_NODE: '1',
-          CM2_WORKSPACE_ID: ws.id,
+          ...gateEnv(shellEnv(), ws.id, bridge),
           CM2_RUN_ID: runId,
           CM2_DATABASE_URL: DATABASE_URL,
-          CM2_BRIDGE_URL: bridge.url,
-          CM2_BRIDGE_TOKEN: bridge.token,
           CM2_AUTOPLAN: opts.fullAccess ? '1' : '0',
           CM2_WORKTREE: ws.worktreePath,
           CM2_MODEL: model,
           CM2_SENTIENT: opts.mode.kind === 'sentient' ? '1' : '0',
+          CM2_INTEGRATION: integration ? ws.branch : '',
           ...(run && pipelineDef
             ? { CM2_PIPELINE: JSON.stringify(pipelineDef), CM2_RUN_STATE: JSON.stringify(run), CM2_SEGMENT: JSON.stringify(segment ?? []) }
             : {})
@@ -581,6 +750,10 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
   // Design mode: the designer's branch also gets the image provider's MCP server (Higgsfield) and web search
   const extraMcp = designerRole ? await designerMcp(ws.id) : {}
   Object.assign(mcpConfig.mcpServers as Record<string, unknown>, extraMcp)
+  // The connectors the user added (Flowspace, Linear…): every agent gets them, minus the tools switched off
+  const conn = await connectorsForRun().catch(() => ({ servers: {}, allowed: [] as string[], disallowed: [] as string[], prompt: '' }))
+  Object.assign(mcpConfig.mcpServers as Record<string, unknown>, conn.servers)
+  if (conn.prompt) appendPrompt += '\n\n' + conn.prompt
 
   // No Claude Code on this Mac: the run goes to the installed provider instead (Codex), not to a CLI that isn't there.
   model = await usableModel(model)
@@ -592,7 +765,7 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
   if (opts.attachments?.length)
     prompt += `\n\nThe user attached ${opts.attachments.length === 1 ? 'a file' : `${opts.attachments.length} files`}; read ${opts.attachments.length === 1 ? 'it' : 'them'} with the Read tool:\n` +
       opts.attachments.map((a) => `- ${a.path}${a.kind === 'image' ? ' (image)' : ''}`).join('\n')
-  if (called.length) {
+  if (called.length && leads) {
     const intros: string[] = []
     for (const a of called) {
       // Its own experience comes with it, from every project it worked in
@@ -601,18 +774,27 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
     }
     prompt = intros.join('\n\n') + '\n\n[Request]\n' + prompt
   }
-  // Compact context (default): every request starts a fresh session with short notes of the earlier turns,
-  // instead of resending the whole conversation on each step; the agent reads old turns back with history_read.
-  const compact = !opts.segment && !opts.forkFrom && !opts.resumeCut && (await db.getSetting<boolean>('context:compact')) !== false
+  // The chat keeps its session: what was said, read and done is still there at the next message. After a pipeline the last
+  // session is a step's, not the chat's: then (or with Compact context on) the request starts fresh, with the user's own
+  // messages and notes of the turns.
+  const lastReply = [...(await db.messages(ws.id))].reverse().find((m) => m.role === 'assistant' && m.id !== msg.id)
+  const chatSession = !!sess && lastReply?.role === 'assistant' && !lastReply.blocks.some((b) => b.kind === 'pipeline' || b.kind === 'handoff')
+  const compact = !opts.segment && !opts.forkFrom && !opts.resumeCut && (!chatSession || (await db.getSetting<boolean>('context:compact')) === true)
   const canResume = !compact && !opts.segment && sess && sess.provider === provider
   if (compact) {
     const before = (await db.messages(ws.id)).filter((m) => !sentIds.has(m.id))
     prompt = compactContext(before) + prompt
+  } else if (opts.segment) {
+    // The next agent of the run never saw the chat: what the request refers to comes with it
+    const all = await db.messages(ws.id)
+    const at = all.findIndex((m) => m.role === 'assistant' && m.blocks.some((b) => b.kind === 'pipeline' && b.runId === runId))
+    prompt = compactContext(at < 0 ? all.filter((m) => m.id !== msg.id) : all.slice(0, at)) + prompt
   } else if (!opts.segment && !opts.forkFrom && sess && sess.provider !== provider) prompt = (await recentContext(ws.id)) + prompt
 
   let cmd = ''
   let args: string[] = []
-  let env: NodeJS.ProcessEnv = shellEnv()
+  // The project's secrets as environment variables (never in the prompt)
+  let env: NodeJS.ProcessEnv = { ...shellEnv(), ...(await secretEnv(ws.projectId)) }
   if (provider === 'claude') {
     cmd = bin('claude')
     args = [
@@ -633,14 +815,22 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
       '--tools', designerRole ? AGENT_TOOLS + ',WebSearch,WebFetch' : AGENT_TOOLS,
       // Per-machine bits go to the first user message so the system prompt cache is shared across workspaces.
       '--exclude-dynamic-system-prompt-sections',
-      '--allowedTools', ['mcp__cm2', ...Object.keys(extraMcp).map((k) => `mcp__${k}`), ...(designerRole ? ['WebSearch', 'WebFetch'] : [])].join(',')
+      '--allowedTools', ['mcp__cm2', ...Object.keys(extraMcp).map((k) => `mcp__${k}`), ...conn.allowed, ...(designerRole ? ['WebSearch', 'WebFetch'] : [])].join(','),
+      ...(conn.disallowed.length ? ['--disallowedTools', conn.disallowed.join(',')] : [])
     ]
     // No background tasks: a subagent or command left running in the background outlives the turn, the turn ends
     // "waiting for it" and the run stops mid-node. Subagents still run in parallel, in the foreground.
     env = { ...env, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' }
     // User hooks are skipped, except Primitive's guards: prompts, files and command output still go through it.
     const hooks = await userPrimitiveHooks()
-    if (Object.keys(hooks).length) args.push('--settings', JSON.stringify({ hooks }))
+    // Messages sent aside while it works reach it after each step
+    hooks.PostToolUse = [...(hooks.PostToolUse ?? []), inboxHook(ws.id)]
+    // No way around main's gate, the lessons read before the first change and answered for before the end (see lessonGate.ts)
+    hooks.PreToolUse = [...(hooks.PreToolUse ?? []), TOOL_HOOK]
+    hooks.Stop = [...(hooks.Stop ?? []), STOP_HOOK]
+    args.push('--settings', JSON.stringify({ hooks, ...notesSettings(ws.worktreePath) }))
+    // A long chat is summed up at this size, not at the model's limit: past it the replies cost more and get worse
+    if (!opts.segment && opts.mode.kind !== 'pipeline') env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = '250000'
     // The other projects of the workspace are readable, so the agent can learn from them when asked.
     for (const dir of await siblingFolders(ws.projectId)) args.push('--add-dir', dir)
     // Twin branches live under the worktrees folder: a repo linked mid-turn is writable right away.
@@ -687,6 +877,8 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
 
   // Every git push the agent makes waits for the user's ok in the chat.
   env = gitEnv(env, ws.id, bridge)
+  // The folder as it is before the agent touches it: what it changes is checked against the lessons at the end
+  await beginLessons(ws.id, opts.text, ws.worktreePath, !!opts.lessonsBack)
   const child = spawn(cmd, args, { cwd: ws.worktreePath, env, detached: true })
   // Listened to before anything is awaited: a CLI that can't start fails at once, and its error and close must not be
   // missed (a missed close leaves the turn running forever, with the stop button and nothing under it)
@@ -715,16 +907,25 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
     msg.blocks.push(b)
     touch()
   })
+  sentBack.set(ws.id, () => {
+    msg.blocks.push({ kind: 'notice', id: randomUUID(), text: 'Some of your rules were broken: sending the work back' })
+    touch()
+  })
   askSinks.set(ws.id, {
     autonomous: !!opts.autonomous,
-    show: (id, questions, auto) => {
-      msg.blocks.push({ kind: 'ask', id, questions })
+    show: (b, auto) => {
+      msg.blocks.push(b)
       touch()
-      if (!auto) alertHandler?.({ workspaceId: ws.id, kind: 'question', text: questions[0].title })
+      if (!auto) alertHandler?.({ workspaceId: ws.id, kind: 'question', text: b.questions[0].title })
     },
     answered: (id, text) => {
       const b = msg.blocks.find((x) => x.kind === 'ask' && x.id === id)
       if (b && b.kind === 'ask') b.answer = text
+      touch()
+    },
+    dropped: (id) => {
+      const i = msg.blocks.findIndex((x) => x.kind === 'ask' && x.id === id)
+      if (i >= 0) msg.blocks.splice(i, 1)
       touch()
     }
   })
@@ -743,6 +944,7 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
   }, 15_000)
   child.stdin.on('error', () => {})
   running.set(ws.id, child)
+  if (provider === 'claude') inboxable.add(ws.id)
   runningModel.set(ws.id, model)
   emit({ type: 'workspace', workspace: await db.updateWorkspace(ws.id, { status: 'running' }) })
   child.stdin.end(prompt)
@@ -781,7 +983,7 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
   const pendingForks: ForkRequest[] = []
   runForks.set(ws.id, pendingForks)
   // Sentient mode: the request handed to a pipeline, started when this turn ends.
-  let pendingPipeline: { pipelineId: string; task: string } | null = null
+  let pendingPipeline: { pipelineId: string } | null = null
 
   // Files touched while each node was running: what that node hands on.
   const nodeFiles = new Map<string, Set<string>>()
@@ -874,7 +1076,8 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
             id, ...t, status: 'running', startedAt: Date.now(),
             ...(t.kind === 'agent' ? { agent: { prompt: String(ai?.prompt ?? '').slice(0, 1500), steps: 0, last: '', model: ai?.model ? String(ai.model) : undefined } } : {})
           })
-          if (tasks.length > 40) tasks.splice(0, tasks.length - 40)
+          // The oldest go first, never a subagent: the node's card counts them
+          if (tasks.length > 40) tasks.splice(Math.max(0, tasks.findIndex((x) => x.kind !== 'agent')), 1)
           taskOf_.set(b.id, id)
         }
         setRun({ ...run })
@@ -905,7 +1108,7 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
     }
     if (b.name === 'mcp__cm2__fork_branch') {
       const i = b.input as any
-      if (i?.name && i?.prompt && !pendingForks.some((f) => f.name === String(i.name))) pendingForks.push({ name: String(i.name), prompt: String(i.prompt), base: i.base === 'current' ? 'current' : 'integration' })
+      if (i?.name && !pendingForks.some((f) => f.name === String(i.name))) pendingForks.push({ name: String(i.name), base: i.base === 'current' ? 'current' : 'integration' })
     }
   }
 
@@ -941,13 +1144,13 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
     if (!isError && b.name === 'mcp__cm2__agent_save') emit({ type: 'agents' })
     if (!isError && b.name === 'mcp__cm2__pipeline_start' && text.startsWith('OK:')) {
       const i = b.input as any
-      pendingPipeline = { pipelineId: String(i.pipelineId), task: String(i.task) }
+      pendingPipeline = { pipelineId: String(i.pipelineId) }
       return
     }
     // A flash pipeline: made for this task only, its id is in the answer
     if (!isError && b.name === 'mcp__cm2__pipeline_flash' && text.startsWith('OK:')) {
       const id = text.match(/\bid=(flash-[\w-]+)/)?.[1]
-      if (id) pendingPipeline = { pipelineId: id, task: String((b.input as any).task) }
+      if (id) pendingPipeline = { pipelineId: id }
       return
     }
     // ask_user: its questions were shown when it asked (openAsk), and it already has the answers
@@ -1312,6 +1515,7 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
       // Questions nobody answered: the answer will come as a new message
       askSinks.delete(ws.id)
       watchSinks.delete(ws.id)
+      sentBack.delete(ws.id)
       for (const [id, p] of pendingAsks) if (p.wsId === ws.id) (pendingAsks.delete(id), p.wake.splice(0).forEach((w) => w()))
       // The turn is over: a hidden test browser closes, the panel shows its page again
       closeHeadless(ws.id)
@@ -1320,10 +1524,25 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
         `[agent] exit code=${code} signal=${signal ?? '-'} after ${Math.round((Date.now() - agentStart) / 1000)}s ws=${ws.id} first output=${firstOut ? `${firstOut - agentStart}ms` : 'none'}` +
           (code === 0 ? '' : ` stderr=${JSON.stringify(stderrTail())}`)
       )
+      // No hooks in the other CLIs: their work is checked here, while the branch still counts as busy
+      const cut = () => steered.has(ws.id) || userStopped.has(ws.id)
+      let broken = provider !== 'claude' && code === 0 && !cut() && !pendingPipeline
+        ? await checkAtEnd(ws.id, msg.blocks.filter((b) => b.kind === 'text').map((b) => (b as any).text).join('\n')).catch(() => null)
+        : null
+      if (cut()) broken = null
       running.delete(ws.id)
       for (const b of msg.blocks) {
         if (b.kind === 'thinking' && !b.done) b.done = true
         if (b.kind === 'tool' && b.status === 'running') b.status = 'error'
+      }
+      inboxable.delete(ws.id)
+      // Sent aside but never read (no step came after it): it runs next, as a queued message already in the chat
+      const unread = unreadAsides(ws.id)
+      if (unread) {
+        const q = queues.get(ws.id) ?? []
+        q.unshift({ item: { id: randomUUID(), workspaceId: ws.id, text: unread.texts.join('\n\n'), at: Date.now() }, opts: { ...unread.opts, aside: false, shown: true, text: unread.texts.join('\n\n') } })
+        queues.set(ws.id, q)
+        publishQueue(ws.id)
       }
       const wasSteered = steered.delete(ws.id)
       if (wasSteered) {
@@ -1333,6 +1552,7 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
         msg.error = undefined
       }
       const byUser = userStopped.delete(ws.id)
+      turnEnded(ws.id, byUser || wasSteered)
       if (!msg.done) {
         msg.done = true
         if (byUser) msg.error = STOPPED_BY_USER
@@ -1344,7 +1564,9 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
       // The agent ended its turn mid-node (no verdict yet, e.g. waiting on background work) without an error or a stop:
       // the run isn't over – the agent is called back to finish the node and carry the run to the end.
       const cleanEnd = code === 0 || (code === null && msg.done && !msg.error)
-      const unfinished = !!run && run.status === 'running' && !nextSegment && !wasSteered && !byUser && !pendingPipeline && cleanEnd && !!run.current
+      const unfinished = !!run && run.status === 'running' && !nextSegment && !wasSteered && !byUser && !pendingPipeline && cleanEnd &&
+        // …or before opening the first one: a run that never started isn't over either
+        (!!run.current || run.nodes.every((n) => n.status === 'pending' || n.status === 'skipped'))
       const nudges = run ? (nudged.get(run.runId) ?? 0) : 0
       const nudge = unfinished && nudges < MAX_NUDGES
       if (nudge && run) nudged.set(run.runId, nudges + 1)
@@ -1369,7 +1591,9 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
       if (!running.has(ws.id)) emit({ type: 'workspace', workspace: await db.updateWorkspace(ws.id, { status: msg.error ? 'error' : 'done' }) })
       running.delete(ws.id)
       // Self-improving loop: review this run in the background (projects with auto-learning on).
-      if (!opts.segment && !wasSteered && !pendingPipeline) void afterRun(ws, msg, model).catch(() => {}).then(() => maybeSweep()).catch(() => {})
+      if (!nextSegment && !wasSteered && !pendingPipeline) void afterRun(ws, msg, model).catch(() => {}).then(() => maybeSweep()).catch(() => {})
+      // The project's brain fills itself after every run that worked on something (Auto-learning on or off)
+      if (!wasSteered) void captureBrain(ws, msg).catch(() => {})
       // A loop that ended: the strategist judges it and tunes the loop for the next runs.
       if (run && pipelineDef && !pipelineDef.flash && !nextSegment && !wasSteered && run.status !== 'waiting') void reviewLoop(ws, run, pipelineDef, msg.id).catch(() => {})
       // Documentation (Pro): a pipeline that ended well updates the user manual on this branch, when its switch is on.
@@ -1379,12 +1603,12 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
       if (pendingForks.length && forkHandler) {
         for (const f of pendingForks) {
           try {
-            const r = await forkHandler(ws.id, f, { ...opts, workspaceId: ws.id })
-            msg.blocks.push({ kind: 'fork', id: randomUUID(), branch: r.branch, prompt: f.prompt, workspaceId: r.workspaceId })
+            const r = await forkHandler(ws.id, { ...f, others: pendingForks.filter((x) => x !== f).map((x) => x.name) }, { ...opts, workspaceId: ws.id })
+            msg.blocks.push({ kind: 'fork', id: randomUUID(), branch: r.branch, prompt: opts.text, workspaceId: r.workspaceId })
             // A wait on this fork follows the branch it really got
             if (r.branch !== f.name) for (const w of (await loadWatches()).filter((x) => x.wsId === ws.id && x.branch === f.name && x.status === 'waiting')) (w.branch = r.branch, saveWatches())
           } catch (e: any) {
-            msg.blocks.push({ kind: 'fork', id: randomUUID(), branch: f.name, prompt: f.prompt, workspaceId: null, error: e.message })
+            msg.blocks.push({ kind: 'fork', id: randomUUID(), branch: f.name, prompt: opts.text, workspaceId: null, error: e.message })
           }
         }
         await db.saveMessage(ws.id, msg)
@@ -1409,20 +1633,33 @@ export async function send(opts: SendOptions, emit: Emit, mcpScript: string): Pr
         })
       if (pendingPipeline && !wasSteered) {
         const pp = pendingPipeline
-        void send({ ...opts, mode: { kind: 'pipeline', pipelineId: pp.pipelineId }, text: pp.task, attachments: undefined, rewrittenBy: model }, emit, mcpScript).catch(() => {})
+        void send({ ...opts, mode: { kind: 'pipeline', pipelineId: pp.pipelineId }, forkFrom: undefined, shown: true }, emit, mcpScript).catch(() => {})
+        return
+      }
+      if (nudge && run && !run.current) {
+        void send({
+          ...opts, segment: undefined, attachments: undefined, resumeRun: run.runId, forkFrom: undefined, shown: undefined, notice: 'The pipeline had not started: starting it again', text: run.task ?? opts.text
+        }, emit, mcpScript).catch(() => {})
         return
       }
       if (nudge && run) {
         const at = run.nodes.find((n) => n.id === run!.current)?.label ?? run.current
         void send({
-          ...opts, segment: undefined, attachments: undefined, resumeRun: run.runId,
-          text: `Continua la pipeline: il nodo ${at} non ha ancora un esito. Aspetta che finiscano i lavori ancora aperti (sottoagenti, test, build), chiudi il nodo con pipeline_step e porta la run fino alla fine.`
+          ...opts, segment: undefined, attachments: undefined, resumeRun: run.runId, forkFrom: undefined, shown: undefined, lessonsBack: !!broken,
+          text: `${broken ? broken + '\n\n' : ''}Continua la pipeline: il nodo ${at} non ha ancora un esito. Aspetta che finiscano i lavori ancora aperti (sottoagenti, test, build), chiudi il nodo con pipeline_step e porta la run fino alla fine.`
         }, emit, mcpScript).catch(() => {})
         return
       }
       if (nextSegment && run) {
         const handoff = msg.blocks.filter((b) => b.kind === 'text').map((b) => (b as any).text).join('\n').slice(-2500)
-        void send({ ...opts, segment: { runId: run.runId, handoff } }, emit, mcpScript).catch(() => {})
+        void send({ ...opts, forkFrom: undefined, lessonsBack: !!broken, segment: { runId: run.runId, handoff: broken ? `${handoff}\n\nFIRST OF ALL:\n${broken}` : handoff } }, emit, mcpScript).catch(() => {})
+        return
+      }
+      if (broken) {
+        void send({
+          ...opts, segment: undefined, attachments: undefined, resumeRun: undefined, batch: undefined, userMessageId: undefined, shown: undefined, lessonsBack: true,
+          mode: opts.mode.kind === 'pipeline' ? { kind: 'sentient' } : opts.mode, notice: 'Some of your rules were broken: sending the work back', text: broken
+        }, emit, mcpScript).catch(() => {})
         return
       }
       // Whatever was queued meanwhile goes next, except when the turn ended asking the user something:
@@ -1455,6 +1692,19 @@ export async function decidePipeline(
   const text = `${d.text}${d.note?.trim() ? `\n\n${d.note.trim()}` : ''}`
   void at
   await send({ workspaceId: wsId, text, model: saved?.model ?? r.model ?? '', effort: saved?.effort ?? 'medium', fullAccess: saved?.fullAccess ?? false, autonomous: !!saved?.autonomous, mode: { kind: 'pipeline', pipelineId: r.pipelineId }, resumeRun: runId }, emit, mcpScript)
+}
+
+/** The custom agents the orchestrator should hand matching work to, without waiting for an @mention. */
+async function specialistsRule(): Promise<string> {
+  const list = (await db.agents()).filter((a) => a.custom && a.handle)
+  if (!list.length) return ''
+  return (
+    'SPECIALISTS: this app has agents made for specific work. Prefer them to doing it as a generalist: when the request, or a part of it, is their kind of work, ' +
+    'read the agent with mcp__cm2__agent_brief and hand that part to a subagent (Agent tool) whose brief starts with its instructions, or follow them yourself for a small part. ' +
+    'Say in one line which agent you used. ' +
+    list.map((a) => `@${a.handle}: ${a.description}`).join('; ') +
+    '. '
+  )
 }
 
 /** Custom agents named with @handle in a prompt. */
@@ -1532,23 +1782,30 @@ async function slashSkills(text: string): Promise<{ id: string; slug: string; na
   return (await allSkills(pool)).filter((s) => slugs.has(s.slug.toLowerCase())).map((s) => ({ id: s.id, slug: s.slug, name: s.name }))
 }
 
-async function mainBranchRule(ws: Workspace): Promise<string> {
+/** The branch is one work gets merged into (the default one, or one chosen in the project settings): nothing is changed on it. */
+async function onIntegrationBranch(ws: Workspace): Promise<boolean> {
   const p = await db.project(ws.projectId)
-  if (!p) return ''
+  if (!p) return false
   const base = await new Promise<string>((ok) =>
     execFile(bin('git'), ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], { cwd: p.path, env: shellEnv() }, (e, out) => ok(e ? 'main' : String(out).trim().replace(/^origin\//, '')))
   )
   // The branches work is merged into: the default one and the ones chosen in the project settings (develop …)
-  const targets = new Set([base, ...((await getProjectSettings(ws.projectId)).branches.mergedInto ?? [])])
-  if (!targets.has(ws.branch))
+  return new Set([base, ...((await getProjectSettings(ws.projectId)).branches.mergedInto ?? [])]).has(ws.branch)
+}
+
+async function mainBranchRule(ws: Workspace, integration?: boolean): Promise<string> {
+  if (!(await db.project(ws.projectId))) return ''
+  if (!(integration ?? (await onIntegrationBranch(ws))))
     return (
       `BRANCH SCOPE: this chat is on ${ws.branch}, a branch for one piece of work. Before changing files, check that the request belongs to it ` +
       '(the same task, a follow-up, a fix or a change of what this branch does). When it is a separate task, your FIRST call is ' +
-      'mcp__cm2__fork_branch with base "integration", a short branch name (feat/…, fix/…) and the whole task as prompt; then stop with one line. '
+      'mcp__cm2__fork_branch with base "integration", and a short branch name (feat/…, fix/…): the user\'s message goes there as they wrote it; then stop with one line. '
     )
   return (
-    `ON AN INTEGRATION BRANCH: this chat is on ${ws.branch}, a branch the work gets merged into. Never change, create or commit files here, not even a one-line fix. ` +
-    'For any request that changes files, your FIRST call is mcp__cm2__fork_branch with a short branch name (feat/…, fix/…, docs/…) and the whole task as prompt; then stop with one line. ' +
+    `ON AN INTEGRATION BRANCH: this chat is on ${ws.branch}, a branch the work gets merged into. Never change, create or commit files here, not even a one-line fix, ` +
+    `even when the message says to work in this chat, on the current branch or on ${ws.branch}: that names where the request comes from, the work still goes to its own branch. ` +
+    'For any request that changes files, your FIRST call is mcp__cm2__fork_branch with a short branch name (feat/…, fix/…, docs/…): the user\'s message goes there as they wrote it; then stop with one line. ' +
+    'Loops (pipeline_start, pipeline_flash) are refused here: they run in the new branch\'s chat. ' +
     `Work here only when no file changes: questions, reading or searching the code, and git operations the user asks for on ${ws.branch} (merge, pull, branches). `
   )
 }
@@ -1562,6 +1819,8 @@ async function projectNotesRule(ws: Workspace): Promise<string> {
   if (!p || ws.worktreePath === p.path) return ''
   const main = await readFile(join(p.path, 'CLAUDE.md'), 'utf8').catch(() => '')
   if (!main.trim()) return ''
+  // Too long to load: its index is in the prompt already when the branch has it (bigNotesRule)
+  if (main.length > NOTES_LIMIT) return bigNotes(ws.worktreePath).length ? '' : bigNotesRule(ws.worktreePath, [join(p.path, 'CLAUDE.md')]) + '\n\n'
   const own = await readFile(join(ws.worktreePath, 'CLAUDE.md'), 'utf8').catch(() => '')
   if (own.trim() === main.trim()) return ''
   return `PROJECT NOTES (the user's CLAUDE.md for this project, follow them in this branch too):\n${main.trim().slice(0, 6000)}\n\n`

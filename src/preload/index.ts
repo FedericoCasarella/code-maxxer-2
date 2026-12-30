@@ -10,7 +10,7 @@ import type { SkillsApi } from '../shared/skills'
 import type { SecurityApi } from '../shared/security'
 import type { ExchangeApi } from '../shared/exchange'
 
-const api: Omit<Api, 'recon' | 'scm' | 'design' | 'learning' | 'brainAll' | 'automations' | 'designer' | 'planner' | 'report' | 'skills' | 'security' | 'exchange' | 'project' | 'preview' | 'terminal' | 'docs' | 'databases' | 'claudeLogin'> = {
+const api: Omit<Api, 'recon' | 'scm' | 'design' | 'learning' | 'brainAll' | 'automations' | 'designer' | 'planner' | 'connectors' | 'report' | 'skills' | 'security' | 'exchange' | 'project' | 'preview' | 'terminal' | 'docs' | 'databases' | 'claudeLogin'> = {
   listProjects: () => ipcRenderer.invoke('projects:list'),
   openLogs: () => ipcRenderer.invoke('logs:open'),
   logError: (where, message) => ipcRenderer.invoke('logs:error', where, message),
@@ -111,6 +111,14 @@ const api: Omit<Api, 'recon' | 'scm' | 'design' | 'learning' | 'brainAll' | 'aut
   dropFiles: (id, dir, paths) => ipcRenderer.invoke('files:drop', id, dir, paths),
   fileOp: (id, op) => ipcRenderer.invoke('files:op', id, op),
   answerAsk: (id, text) => ipcRenderer.invoke('ask:answer', id, text),
+  secrets: {
+    list: (projectId) => ipcRenderer.invoke('secrets:list', projectId),
+    set: (projectId, name, value) => ipcRenderer.invoke('secrets:set', projectId, name, value),
+    delete: (projectId, name) => ipcRenderer.invoke('secrets:delete', projectId, name),
+    answer: (askId, value) => ipcRenderer.invoke('secrets:answer', askId, value)
+  },
+  answerLink: (askId, allow) => ipcRenderer.invoke('projects:linkAnswer', askId, allow),
+  answerPipelineEdit: (askId, approve) => ipcRenderer.invoke('pipelines:editAnswer', askId, approve),
   dbOk: () => ipcRenderer.invoke('db:ok'),
   watchState: (id) => ipcRenderer.invoke('watch:state', id),
   cancelWatch: (id) => ipcRenderer.invoke('watch:cancel', id),
@@ -161,15 +169,18 @@ const automations = Object.fromEntries(
   ['list', 'runs', 'runTimes', 'save', 'setEnabled', 'remove', 'runNow'].map((m) => [m, (...a: unknown[]) => ipcRenderer.invoke(`automations:${m}`, ...a)])
 ) as unknown as AutomationsApi
 
+const connectors = Object.fromEntries(
+  ['list', 'save', 'remove', 'setEnabled', 'setTool', 'test', 'signIn', 'signOut'].map((m) => [m, (...a: unknown[]) => ipcRenderer.invoke(`connectors:${m}`, ...a)])
+) as Api['connectors']
 const planner = Object.fromEntries(
-  ['list', 'create', 'update', 'remove', 'get', 'saveBrief', 'review', 'confirm', 'comments', 'resolveComment', 'addComment', 'reanalyzeComment', 'applyComment', 'versions'].map((m) => [m, (...a: unknown[]) => ipcRenderer.invoke(`planner:${m}`, ...a)])
+  ['list', 'create', 'update', 'remove', 'get', 'saveBrief', 'review', 'confirm', 'comments', 'resolveComment', 'addComment', 'reanalyzeComment', 'replyComment', 'deleteComment', 'applyComment', 'versions', 'changes', 'decideChange', 'gantt', 'saveNodeDoc', 'approveNode', 'execution', 'startExecution', 'execDetail'].map((m) => [m, (...a: unknown[]) => ipcRenderer.invoke(`planner:${m}`, ...a)])
 )
 const designer = Object.fromEntries(
   ['list', 'create', 'update', 'remove', 'board', 'moveStack', 'updateShot', 'timeline', 'develop', 'imageGen', 'saveImageGen', 'higgsfieldConnect', 'higgsfieldDisconnect'].map((m) => [m, (...a: unknown[]) => ipcRenderer.invoke(`designer:${m}`, ...a)])
 )
 
 const brainAll = Object.fromEntries(
-  ['state', 'decideRule', 'setRuleStatus', 'removeRule', 'decideAgent', 'sweep'].map((m) => [m, (...a: unknown[]) => ipcRenderer.invoke(`brainAll:${m}`, ...a)])
+  ['state', 'decideRule', 'setRuleStatus', 'removeRule', 'decideAgent', 'sweep', 'guide', 'saveGuide', 'learnGuide', 'answerGuide'].map((m) => [m, (...a: unknown[]) => ipcRenderer.invoke(`brainAll:${m}`, ...a)])
 )
 const learning = Object.fromEntries(
   ['state', 'setEnabled', 'decide', 'custom', 'setStatus', 'remove', 'retry', 'undoTweak'].map((m) => [m, (...a: unknown[]) => ipcRenderer.invoke(`learning:${m}`, ...a)])
@@ -199,4 +210,4 @@ const docs = Object.fromEntries(['state', 'setEnabled', 'page', 'asset', 'write'
 const terminal = Object.fromEntries(['open', 'write', 'resize', 'close', 'tabs', 'add'].map((m) => [m, (...a: unknown[]) => ipcRenderer.invoke(`terminal:${m}`, ...a)]))
 const preview = Object.fromEntries(['start', 'stop', 'state', 'redetect'].map((m) => [m, (wsId: string) => ipcRenderer.invoke(`preview:${m}`, wsId)]))
 const claudeLogin = { start: () => ipcRenderer.invoke('claudeLogin:start'), state: () => ipcRenderer.invoke('claudeLogin:state') }
-contextBridge.exposeInMainWorld('cm', { ...api, recon, scm, design, learning, brainAll, automations, designer, planner, report, skills, security, exchange, project, preview, terminal, docs, databases, claudeLogin })
+contextBridge.exposeInMainWorld('cm', { ...api, recon, scm, design, learning, brainAll, automations, designer, planner, connectors, report, skills, security, exchange, project, preview, terminal, docs, databases, claudeLogin })

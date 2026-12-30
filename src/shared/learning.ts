@@ -169,6 +169,15 @@ export type GlobalBrain = {
   sweeping: boolean
   error: string | null
 }
+/** The user's guide for every project: how they work, how the agent works, guidelines refined chat after chat. */
+export type UserGuide = {
+  text: string
+  /** IMPARA is reading the latest chats */
+  learning: boolean
+  /** The last learning or review that didn't finish */
+  error: string | null
+  updatedAt: number | null
+}
 export type GlobalBrainApi = {
   state(): Promise<GlobalBrain>
   /** Keep (in every project's runs) or discard a proposed rule. */
@@ -179,4 +188,14 @@ export type GlobalBrainApi = {
   decideAgent(id: string, keep: boolean): Promise<string | null>
   /** Look across the projects now. */
   sweep(): Promise<void>
+  guide(): Promise<UserGuide>
+  saveGuide(text: string): Promise<void>
+  /** IMPARA: read the latest chats and write the guide's base */
+  learnGuide(): Promise<void>
+  /** The user's answer to a question the guide's review asked in a chat */
+  answerGuide(askId: string, text: string): Promise<boolean>
 }
+
+/** The user may be laying down a standing rule ("mai unire su main", "from now on …"): worth a review even when the run did nothing. */
+export const statesRule = (text: string): boolean =>
+  /(^|[^\p{L}])(mai+|sempre|regol[ae]|d'ora in (poi|avanti)|da ora in (poi|avanti)|ricorda(ti|telo)?|ti (ho|avevo) (già )?detto|non .{1,60} più|never|always|rules?|from now on|remember|i told you|don't ever)(?=$|[^\p{L}])/iu.test(text)

@@ -3,7 +3,7 @@ import { ArrowDown, FolderPlus, GitBranchPlus, MessageSquare } from 'lucide-reac
 import { EmptyState } from '../affect/empty-state'
 import { Spinner } from '../affect/spinner'
 import { ChatIndex } from './ChatIndex'
-import { actions, getState, useStore } from '@/lib/store'
+import { actions, chatAtBottom, getState, useStore } from '@/lib/store'
 import { Composer, type DesignerComposer } from './Composer'
 import { PaneToggle } from './PaneToggle'
 import { PageHeader } from './PageHeader'
@@ -130,6 +130,7 @@ export function Chat({ wsId, designer }: { wsId: string; designer?: DesignerComp
   const ws = useStore((s) => s.workspaces.find((w) => w.id === wsId)) ?? null
   const scroller = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
+  const lastTop = useRef(0)
   const [atBottom, setAtBottom] = useState(true)
   // Anchor: the message at the top of the view and where it was, so prepending older ones doesn't move it.
   const anchor = useRef<{ id: string; top: number } | null>(null)
@@ -197,7 +198,13 @@ export function Chat({ wsId, designer }: { wsId: string; designer?: DesignerComp
     const el = scroller.current
     if (!el) return
     const fromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
-    stick.current = fromBottom < 80 && !page?.hasNewer
+    // Any move up lets go of the bottom at once, however small (a slow scroll stays within 80px for a while, and the
+    // heights settling meanwhile pulled it back down). A shrinking chat lowers scrollTop too, but leaves it at the bottom.
+    const up = el.scrollTop < lastTop.current - 0.5
+    lastTop.current = el.scrollTop
+    if (up && fromBottom >= 1) stick.current = false
+    else if (!up && fromBottom < 80) stick.current = !page?.hasNewer
+    chatAtBottom.set(wsId, stick.current)
     setAtBottom(fromBottom < 80)
     if (el.scrollTop < 400 && page?.hasOlder && !page.loading) {
       captureAnchor()
@@ -205,6 +212,15 @@ export function Chat({ wsId, designer }: { wsId: string; designer?: DesignerComp
     }
     if (fromBottom < 400 && page?.hasNewer && !page.loading) void actions.loadNewer(wsId)
   }
+
+  // The wheel or trackpad going up lets go of the bottom before the chat even moves: a slow scroll moves 1px at a
+  // time, and a height settling in between would pull it back down.
+  const letGo = () => {
+    stick.current = false
+    chatAtBottom.set(wsId, false)
+  }
+  const onWheel = (e: React.WheelEvent) => e.deltaY < 0 && letGo()
+  const onKeyDown = (e: React.KeyboardEvent) => ['ArrowUp', 'PageUp', 'Home'].includes(e.key) && letGo()
 
   const toLatest = async () => {
     if (page?.hasNewer) await actions.loadLatest(wsId)
@@ -216,7 +232,7 @@ export function Chat({ wsId, designer }: { wsId: string; designer?: DesignerComp
   return (
     <>
       <div className="relative min-h-0 flex-1">
-        <div ref={scroller} onScroll={onScroll} className="h-full overflow-y-auto overscroll-contain [overflow-anchor:auto]">
+        <div ref={scroller} onScroll={onScroll} onWheel={onWheel} onKeyDown={onKeyDown} className="h-full overflow-y-auto overflow-x-hidden overscroll-contain [overflow-anchor:auto]">
           {messages.length === 0 && designer ? (
             // Design mode: the question itself, where the chat will be
             <div className="grid h-full place-items-center px-6">
@@ -237,10 +253,11 @@ export function Chat({ wsId, designer }: { wsId: string; designer?: DesignerComp
                 <div className="flex justify-center py-2 text-[12px] text-mute">{page.loading ? <Spinner size={13} /> : t('Scroll up for earlier messages')}</div>
               )}
               {messages.map((m, i) => (
-                // Off-screen messages skip layout and paint, so long chats stay smooth.
-                // content-visibility clips to the box: the side padding leaves room for the copy button and its tooltip.
+                // Every message laid out at its real height (the chat holds a window of them, not the whole conversation):
+                // with content-visibility a message scrolled into view from above grew from its estimate and pushed the
+                // view down at each scroll.
                 <Fragment key={m.id}>
-                  <div data-mid={m.id} className="-mx-4 px-4 pt-1" style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 240px' }}>
+                  <div data-mid={m.id} className="-mx-4 px-4 pt-1">
                     <MessageView m={m} pushes={m.role === 'assistant' ? pushesOf[m.id] : undefined} />
                   </div>
                   {/* Pushes after a message of yours (no answer yet to place them in) */}

@@ -4,18 +4,15 @@ import { actions, getState, projectError } from '@/lib/store'
 import { t } from '@/lib/i18n'
 import { Dialog } from '../affect/dialog'
 import { Button } from '../affect/button'
-import { TextArea } from '../affect/text-area'
 import { TextField } from '../affect/text-field'
-import { loadPrefs } from './Composer'
 
 /**
- * A project from scratch: a new folder with a git repository, added as a project. With a line on what to build,
- * the agent starts the scaffolding right away in the project's main chat.
+ * A project from scratch: a new folder with a git repository, added as a project. Nothing is sent to the agent:
+ * the user decides what happens next.
  */
 export function NewProjectDialog({ onClose, folderId }: { onClose: () => void; folderId?: string }) {
   const [name, setName] = useState('')
   const [parent, setParent] = useState('')
-  const [what, setWhat] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
@@ -35,17 +32,6 @@ export function NewProjectDialog({ onClose, folderId }: { onClose: () => void; f
       const p = await window.cm.createProject(name.trim(), parent.trim(), getState().space)
       if (folderId) await window.cm.updateProject(p.id, { folderId })
       await actions.openAddedProject(p)
-      // What to build: the agent scaffolds it in the project's main chat
-      const ws = getState().workspaces.find((w) => w.projectId === p.id)
-      if (ws && what.trim()) {
-        void window.cm.send({
-          workspaceId: ws.id,
-          text: t('Set up this new project from scratch: {what}. Create the structure, install the dependencies, make a first page that runs, then commit.', { what: what.trim() }),
-          ...loadPrefs(),
-          planFirst: false
-        })
-        window.dispatchEvent(new CustomEvent('cm-sent', { detail: ws.id }))
-      }
       onClose()
     } catch (e: any) {
       setError(projectError(e) || t('Failed'))
@@ -86,14 +72,6 @@ export function NewProjectDialog({ onClose, folderId }: { onClose: () => void; f
             {t('Choose')}
           </Button>
         </div>
-        <TextArea
-          label={t('What to build')}
-          optional
-          minRows={3}
-          maxRows={8}
-          value={what}
-          onChange={(e) => setWhat(e.target.value)}
-        />
       </div>
     </Dialog>
   )

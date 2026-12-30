@@ -1,14 +1,16 @@
 import { execFile, spawn } from 'node:child_process'
-import { readdirSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { app } from 'electron'
+import { claudeModels } from '@shared/claudeModels'
 import type { ModelInfo, Provider } from '@shared/types'
 import { bin, shellEnv } from './bins'
 
 /*
  * One catalogue for every place that picks a model (composer, pipelines, nodes).
- *  - claude: fixed list (Claude Code aliases are stable)
+ *  - claude: live from models.dev (new releases join by themselves; offline, the last list read)
  *  - codex: live from `codex app-server` → model/list
  *  - opencode: live from `opencode models` (provider/model)
  * Provider routing: "provider/model" → opencode; gpt-*, o<n>*, codex* → codex; else claude.
@@ -20,13 +22,6 @@ export function providerOf(model: string): Provider {
   if (/^(gpt|o\d|codex)/i.test(model)) return 'codex'
   return 'claude'
 }
-
-const CLAUDE: ModelInfo[] = [
-  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', provider: 'claude', description: 'Most capable' },
-  { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', provider: 'claude', description: 'Fast and capable' },
-  { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', provider: 'claude', description: 'Fastest, cheapest' },
-  { id: 'claude-fable-5-2', label: 'Claude Fable 5.2', provider: 'claude', description: 'Creative writing' }
-]
 
 /** OpenCode desktop ships its CLI under Application Support; prefer the newest, else the one on PATH. */
 export function opencodeBin(): string {
@@ -101,12 +96,12 @@ export const claudeInstalled = () => bin('claude') !== 'claude'
 
 /*
  * Prices from models.dev (the public catalog OpenCode uses): provider → model → cost per million tokens.
- * Fetched once a day; offline, the pickers just show no prices.
+ * Also where new Claude models come from. Read about every hour; offline, the pickers just show no prices.
  */
 type Catalog = Record<string, { models?: Record<string, { cost?: { input?: number; output?: number } }> }>
 let prices: { at: number; data: Catalog } | null = null
-async function catalog(): Promise<Catalog> {
-  if (prices && Date.now() - prices.at < 24 * 3600_000) return prices.data
+async function catalog(force = false): Promise<Catalog> {
+  if (!force && prices && Date.now() - prices.at < 50 * 60_000) return prices.data
   try {
     const r = await fetch('https://models.dev/api.json', { signal: AbortSignal.timeout(8000) })
     if (!r.ok) throw new Error(String(r.status))
@@ -124,12 +119,26 @@ function priceOf(c: Catalog, m: ModelInfo): ModelInfo['price'] {
   return { input: cost.input ?? 0, output: cost.output }
 }
 
+/** The Claude ids last read, on disk: a start without network still has the models released since this build. */
+const claudeFile = () => join(app.getPath('userData'), 'claude-models.json')
+function claudeList(c: Catalog): ModelInfo[] {
+  const ids = Object.keys(c.anthropic?.models ?? {})
+  try {
+    if (ids.length) writeFileSync(claudeFile(), JSON.stringify(ids))
+    else return claudeModels((JSON.parse(readFileSync(claudeFile(), 'utf8')) as unknown[]).filter((x): x is string => typeof x === 'string'))
+  } catch { /* never read yet, or not writable */ }
+  return claudeModels(ids)
+}
+
 export async function listModels(force = false): Promise<ModelInfo[]> {
   if (!force && cache && Date.now() - cache.at < 10 * 60_000) return cache.list
-  const [codex, oc] = await Promise.all([codexModels(), opencodeModels()])
+  const [codexNow, ocNow, prices] = await Promise.all([codexModels(), opencodeModels(), catalog(force)])
+  // A CLI that didn't answer this time keeps its models (a refresh the user asked for takes the answer as it is)
+  const before = (p: Provider) => (force ? [] : cache?.list.filter((m) => m.provider === p) ?? [])
+  const codex = codexNow.length ? codexNow : before('codex')
+  const oc = ocNow.length ? ocNow : before('opencode')
   // Without Claude Code its models can't run: they leave the pickers (unless nothing else is installed).
-  const claude = claudeInstalled() || (!codex.length && !oc.length) ? CLAUDE : []
-  const prices = await catalog()
+  const claude = claudeInstalled() || (!codex.length && !oc.length) ? claudeList(prices) : []
   const list = [...claude, ...codex, ...oc].map((m) => {
     const p = priceOf(prices, m)
     return p ? { ...m, price: p } : m

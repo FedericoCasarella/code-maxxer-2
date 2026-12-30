@@ -373,12 +373,22 @@ export function ModelPicker({
       const trigger = triggerRef.current?.getBoundingClientRect();
       const width = popRef.current?.offsetWidth ?? 0;
       if (!trigger || !width) return;
-      const room = document.documentElement.clientWidth;
+      // code-maxxer: the edges are those of the nearest box that clips it (a side panel), not only the screen's
+      let lo = 0;
+      let room = document.documentElement.clientWidth;
+      for (let el = rootRef.current?.parentElement; el; el = el.parentElement) {
+        if (/hidden|auto|scroll|clip/.test(getComputedStyle(el).overflowX)) {
+          const r = el.getBoundingClientRect();
+          lo = Math.max(lo, r.left);
+          room = Math.min(room, r.right);
+          break;
+        }
+      }
       const left = align === "end" ? trigger.right - width : trigger.left;
       const margin = 12;
       setShift(
-        left < margin
-          ? margin - left
+        left < lo + margin
+          ? lo + margin - left
           : left + width > room - margin
             ? Math.min(0, room - margin - (left + width))
             : 0,

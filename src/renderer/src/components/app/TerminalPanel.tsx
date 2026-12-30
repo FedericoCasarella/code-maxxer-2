@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Plus, RotateCcw, SquareTerminal } from 'lucide-react'
+import { Plus, RotateCcw, SquareTerminal, X } from 'lucide-react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
@@ -8,6 +8,7 @@ import { actions, useStore } from '@/lib/store'
 import { Button } from '../affect/button'
 import { EmptyState } from '../affect/empty-state'
 import { Tab } from './editor/EditorTabs'
+import { ContextMenu, type ContextMenuItem } from '../affect/context-menu'
 
 const css = (name: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
 
@@ -62,29 +63,45 @@ export function TerminalPanel({ workspaceId }: { workspaceId: string | null }) {
     const fit = new FitAddon()
     term.loadAddon(fit)
     term.open(el)
-    fit.fit()
+    const visible = () => el.offsetWidth > 0 && el.offsetHeight > 0
+    if (visible()) fit.fit()
     let live = true
+    let opened = false
+    let ready = false
+    // The shell must know this panel's size: a program that redraws its lines (docker, npm) counts on it,
+    // and a shell an agent started has another one
+    const sync = () => {
+      if (!live || !ready || !visible()) return
+      fit.fit()
+      void window.cm.terminal.resize(workspaceId, tab, term.cols, term.rows)
+    }
     void window.cm.terminal.open(workspaceId, tab, term.cols, term.rows).then((past) => {
       if (!live) return
-      if (past) term.write(past)
+      opened = true
+      // What was printed before is drawn at the size it was printed for, then fitted to the panel
+      const size = /^\x1b\[8;(\d+);(\d+)t/.exec(past)
+      if (size) term.resize(Number(size[2]), Number(size[1]))
+      term.write(past, () => {
+        ready = true
+        sync()
+      })
       term.focus()
     })
     const input = term.onData((d) => void window.cm.terminal.write(workspaceId, tab, d))
-    const resize = term.onResize(({ cols, rows }) => void window.cm.terminal.resize(workspaceId, tab, cols, rows))
     const off = window.cm.onEvent((e) => {
-      if (e.type === 'terminal-data' && e.workspaceId === workspaceId && e.tab === tab) term.write(e.data)
+      if (e.type === 'terminal-data' && e.workspaceId === workspaceId && e.tab === tab) {
+        // Before that it is already in what open() returns: drawn twice, it would break the lines a program redraws
+        if (opened) term.write(e.data)
+      }
       else if (e.type === 'terminal-exit' && e.workspaceId === workspaceId && e.tab === tab) setEnded(true)
     })
-    const ro = new ResizeObserver(() => {
-      if (el.offsetWidth > 0 && el.offsetHeight > 0) fit.fit()
-    })
+    const ro = new ResizeObserver(sync)
     ro.observe(el)
     return () => {
       live = false
       ro.disconnect()
       off()
       input.dispose()
-      resize.dispose()
       term.dispose()
     }
   }, [workspaceId, round, tab])
@@ -95,12 +112,26 @@ export function TerminalPanel({ workspaceId }: { workspaceId: string | null }) {
         <EmptyState bare icon={<SquareTerminal size={16} />} title={t('Open a branch to use its terminal')} />
       </div>
     )
+  // Right-click on a tab: close it, the others, all of them (the main shell stays)
+  const closeMany = (list: string[]) => list.filter((x) => x !== MAIN).forEach((x) => void window.cm.terminal.close(workspaceId!, x))
+  const tabMenu = (target: HTMLElement): ContextMenuItem[] => {
+    const id = target.closest<HTMLElement>('[data-tab]')?.dataset.tab
+    if (!id) return []
+    const others = all.filter((x) => x !== id && x !== MAIN)
+    return [
+      { label: t('Close'), icon: <X size={16} />, disabled: id === MAIN, onSelect: () => closeMany([id]) },
+      { label: t('Close others'), disabled: !others.length, onSelect: () => closeMany(others) },
+      { label: t('Close all'), disabled: all.length < 2, onSelect: () => closeMany(all) }
+    ]
+  }
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+      <ContextMenu items={tabMenu} aria-label={t('Tabs')}>
       <div role="tablist" className="flex h-10 shrink-0 items-center gap-1 overflow-x-auto border-b border-line px-2 [scrollbar-width:none]">
         {all.map((x) => (
           <Tab
             key={x}
+            tabId={x}
             active={x === tab}
             onClick={() => setTab(x)}
             onClose={x === MAIN ? undefined : () => void window.cm.terminal.close(workspaceId, x)}
@@ -117,7 +148,8 @@ export function TerminalPanel({ workspaceId }: { workspaceId: string | null }) {
           <Plus size={15} />
         </button>
       </div>
-      <div ref={box} className="min-h-0 flex-1 px-2 pt-2" />
+      </ContextMenu>
+      <div ref={box} className="min-h-0 min-w-0 flex-1 overflow-hidden px-2 pt-2" />
       {ended && (
         <div className="absolute inset-x-0 bottom-0 top-10 grid place-items-center bg-bg/90">
           <EmptyState
