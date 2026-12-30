@@ -29,14 +29,14 @@ alter table planner_plans add column if not exists exec_pr_url text;
 alter table planner_plans add column if not exists exec_style text;
 alter table planner_plans add column if not exists exec_accept_ws text;
 alter table planner_plans add column if not exists exec_accept_status text;
-alter table planner_exec add column if not exists docs_hash text;
-alter table planner_exec add column if not exists mode text not null default 'build';
 create table if not exists planner_exec (
   feature_id text primary key references planner_features(id) on delete cascade,
   plan_id text not null references planner_plans(id) on delete cascade,
   workspace_id text, branch text, base text, status text not null default 'queued',
   started_at timestamptz, ended_at timestamptz, pr_url text, note text, tries int not null default 0
 );
+alter table planner_exec add column if not exists docs_hash text;
+alter table planner_exec add column if not exists mode text not null default 'build';
 `
 
 /** At most this many features are worked on at once, across all plans */
