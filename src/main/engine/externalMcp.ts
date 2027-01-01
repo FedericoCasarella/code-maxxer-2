@@ -5,8 +5,10 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { z } from 'zod'
 import type { EngineEvent, IssueStatus, SendOptions } from '@shared/types'
+import type { Lesson } from '@shared/learning'
 import { db, pool } from '../db'
 import * as orch from './orchestrator'
+import * as learning from './learning'
 import { listModels } from './models'
 import { createWorktree } from './git'
 
@@ -20,7 +22,12 @@ export const mcpInfo = { url: '', token: '', enabled: true, auth: true, running:
 type Ctx = { emit: (e: EngineEvent) => void; script: string }
 const DEFAULTS = { model: 'claude-opus-5-5', effort: 'medium' as const, fullAccess: true }
 const json = (v: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(v, null, 2) }] })
+const lessonOut = (l: Lesson) => ({
+  id: l.id, status: l.status, kind: l.kind, title: l.title, situation: l.situation, why: l.body,
+  agent_note: l.auto, confirmed: l.confirmations, broken: l.violations, branch: l.origin?.branch ?? null
+})
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] })
+const fail = (t: string) => ({ ...text(t), isError: true })
 
 function build(ctx: Ctx): McpServer {
   const s = new McpServer({ name: 'code-maxxer', version: '2.0.0' })
@@ -164,6 +171,64 @@ function build(ctx: Ctx): McpServer {
     async ({ project_id, kind, title, body }) => {
       await db.saveBrainEntry(project_id, { kind, title, body: body ?? '' })
       return text('Recorded.')
+    }
+  )
+
+  s.registerTool(
+    'lessons_list',
+    {
+      description:
+        'The lessons of a project, with their id. status: proposed (waits for a yes or no), active (guides every run), retired (out of use), rejected (discarded). Without status: all but the rejected ones.',
+      inputSchema: { project_id: z.string(), status: z.enum(['proposed', 'active', 'retired', 'rejected']).optional() }
+    },
+    async ({ project_id, status }) => {
+      if (!(await db.project(project_id))) return fail('Project not found')
+      return json((await learning.listLessons(project_id, status)).map(lessonOut))
+    }
+  )
+
+  s.registerTool(
+    'lesson_create',
+    {
+      description: 'Add a lesson to a project: it is active at once and guides every run there.',
+      inputSchema: {
+        project_id: z.string(),
+        title: z.string().trim().min(1).max(300).describe('The rule, one full sentence'),
+        kind: z.enum(['always', 'never', 'know']).optional().describe('always: do it every time (default); never: stop doing it; know: a fact'),
+        situation: z.string().max(200).optional().describe('When it applies; leave out if always'),
+        why: z.string().max(400).optional()
+      }
+    },
+    async ({ project_id, title, kind, situation, why }) => {
+      if (!(await db.project(project_id))) return fail('Project not found')
+      const r = await learning.create(project_id, { title, kind: kind ?? 'always', situation: situation ?? '', body: why ?? '' })
+      return json({ ...(r.existed ? { note: 'Already there: it is in use, nothing was doubled.' } : {}), ...lessonOut(r.lesson) })
+    }
+  )
+
+  for (const yes of [true, false])
+    s.registerTool(
+      yes ? 'lesson_approve' : 'lesson_reject',
+      {
+        description: yes
+          ? 'Approve a lesson: it becomes active and guides every run of its project. Also puts a retired or rejected one back in use.'
+          : 'Disapprove a lesson: a proposed one is discarded, an active one goes out of use (retired). It stays stored; lesson_delete removes it.',
+        inputSchema: { id: z.string() }
+      },
+      async ({ id }) => {
+        const l = await learning.approve(id, yes)
+        return l ? json(lessonOut(l)) : fail('Lesson not found')
+      }
+    )
+
+  s.registerTool(
+    'lesson_delete',
+    { description: 'Delete a lesson for good. It cannot be undone; lesson_reject only takes it out of use.', inputSchema: { id: z.string() }, annotations: { destructiveHint: true } },
+    async ({ id }) => {
+      const l = await learning.lesson(id)
+      if (!l) return fail('Lesson not found')
+      await learning.remove(id)
+      return text(`Deleted: ${l.title}`)
     }
   )
 

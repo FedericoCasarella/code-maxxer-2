@@ -2,7 +2,7 @@ import { notesArgs } from './projectNotes'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { LOGIN_NEEDED, type Block, type EngineEvent, type Message, type Workspace } from '@shared/types'
-import { statesRule, type CycleStatus, type LearningCycle, type LearningState, type Lesson, type LessonKind, type RunSignals } from '@shared/learning'
+import { statesRule, type CycleStatus, type LearningCycle, type LearningState, type Lesson, type LessonKind, type LessonStatus, type RunSignals } from '@shared/learning'
 import { db, pool } from '../db'
 import { bin, shellEnv } from './bins'
 import { reportLanguageRule } from './language'
@@ -349,12 +349,51 @@ export async function custom(lessonId: string, text: string) {
   changed(row.project_id)
 }
 
+/** A project's lessons, the discarded ones only when asked for. */
+export async function listLessons(projectId: string, status?: LessonStatus): Promise<Lesson[]> {
+  const r = await pool.query(`${LESSONS} where l.project_id=$1 and ${status ? 'l.status=$2' : "l.status <> 'rejected'"} order by l.created_at desc`, [projectId, ...(status ? [status] : [])])
+  return r.rows.map(lessonRow)
+}
+
+export async function lesson(id: string): Promise<Lesson | null> {
+  const r = await pool.query(`${LESSONS} where l.id=$1`, [id])
+  return r.rows[0] ? lessonRow(r.rows[0]) : null
+}
+
+/** Yes or no to a lesson, whatever it is now: a proposed one is kept or discarded, one already decided goes in or out of use. */
+export async function approve(id: string, yes: boolean): Promise<Lesson | null> {
+  const l = await lesson(id)
+  if (!l) return null
+  if (l.status === 'proposed') await decide(id, yes)
+  else if (l.status !== 'rejected') await setStatus(id, yes ? 'active' : 'retired')
+  else if (yes) {
+    await pool.query(`update learning_lessons set status='active' where id=$1 and status='rejected'`, [id])
+    changed(l.projectId)
+  }
+  return lesson(id)
+}
+
+/** A lesson written by the user, in use right away. One with the same words is put back in use instead of doubled. */
+export async function create(projectId: string, x: { title: string; kind: LessonKind; situation: string; body: string }): Promise<{ lesson: Lesson; existed: boolean }> {
+  const title = x.title.trim().slice(0, 300)
+  const old = (await pool.query(`select id from learning_lessons where project_id=$1 and not auto and lower(trim(title))=lower($2) limit 1`, [projectId, title])).rows[0]
+  if (old) return { lesson: (await approve(old.id, true))!, existed: true }
+  const id = randomUUID()
+  await pool.query(`insert into learning_lessons(id, project_id, title, body, kind, situation, status) values($1,$2,$3,$4,$5,$6,'active')`, [
+    id, projectId, title, x.body.trim().slice(0, 400), x.kind, x.situation.trim().slice(0, 200)
+  ])
+  changed(projectId)
+  return { lesson: (await lesson(id))!, existed: false }
+}
+
 export async function setStatus(lessonId: string, status: 'active' | 'retired') {
   const r = await pool.query(`update learning_lessons set status=$2 where id=$1 and status in ('active','retired') returning project_id`, [lessonId, status])
   if (r.rows[0]) changed(r.rows[0].project_id)
 }
 
 export async function remove(lessonId: string) {
+  // Still waiting for an answer: its review must not go on waiting for it
+  await decide(lessonId, false)
   const r = await pool.query(`delete from learning_lessons where id=$1 returning project_id`, [lessonId])
   if (r.rows[0]) changed(r.rows[0].project_id)
 }
